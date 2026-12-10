@@ -117,15 +117,16 @@
       { id: "parent", child: { avatar: "👩", colour: "#ffe3ef" }, name: "Amma", stars: "", sub: waitingCount() ? `🔔 ${waitingCount()} waiting for your OK` : "Approvals and settings" },
     ];
     const bank = Bank.info(db);
+    const edge = c => THEMES[c.theme] ? ` style="border-left:6px solid ${THEMES[c.theme].accent}"` : "";
     const card = p => `
-      <button class="card" data-u="${p.id}">
+      <button class="card" data-u="${p.id}"${edge(p.child)}>
         ${face(p.child)}
-        <div class="info"><div class="name">${esc(p.name)}</div><div class="small">${p.sub === "stars" ? "Tap to open" : p.sub}</div></div>
+        <div class="info"><div class="name">${esc(p.name)}</div><div class="small">${p.sub === "stars" ? (THEMES[p.child.theme] ? THEMES[p.child.theme].icon + " " + THEMES[p.child.theme].name : "Tap to open") : p.sub}</div></div>
         ${p.stars ? `<div class="whostars">${p.stars}</div>` : ""}${p.id === "parent" ? "<div>🔒</div>" : ""}
       </button>`;
     // Order (Stage 14): Laksshan, Rihan, Viyouhan, then Amma last.
     $app.innerHTML = `<h2 class="center">Who's using the app?</h2>` + people.filter(p => p.id !== "parent").map(card).join("") +
-      (baby ? `<div class="card">${face(baby)}
+      (baby ? `<div class="card"${edge(baby)}>${face(baby)}
         <div class="info"><div class="name">${esc(baby.name)}</div><div class="small">Happy moments, in the Treasure Bank</div></div>
         <div class="whostars">💛 ${babyStars}</div></div>` : "") +
       card(people.find(p => p.id === "parent")) +
@@ -282,7 +283,7 @@
       ${boxes.map(t => `<button class="mbox" data-box="${t.id}"><span class="gift">🎁</span><b>You have a Mystery Star Box from Amma!</b><br>Tap to open it</button>`).join("")}
       ${newBond.length ? `<div class="celebrate">🤝 Brother Bond done: <b>${newBond.map(esc).join(", ")}</b>! Great teamwork!</div>` : ""}
       ${newStars ? `<div class="celebrate">🎉 Amma approved! <b>+${newStars} ⭐</b></div>` : ""}
-      <div class="hero" style="background:${c.colour}">
+      <div class="hero" style="${THEMES[c.theme] ? `background:${THEMES[c.theme].bg};color:${THEMES[c.theme].ink}` : `background:${c.colour}`}">
         <div class="topbar"><div class="hello">Hi ${esc(c.name)}!</div><button class="btn grey" id="lock">🏠 Home</button></div>
         ${c.photo ? `<div class="bigavatar photo"><img src="${esc(c.photo)}" alt=""></div>` : `<div class="bigavatar">${c.avatar}</div>`}
         <div class="bigstar"><span>⭐</span><b id="bal">0</b></div>
@@ -391,6 +392,8 @@
           <div class="small">Photo</div>
           <div class="picks"><label class="btn">📷 ${c.photo ? "Change photo" : "Add photo"}<input type="file" accept="image/*" data-photo="${c.id}" hidden></label>
             ${c.photo ? `<button class="btn grey" data-nophoto="${c.id}">Remove photo</button>` : ""}</div>
+          <div class="small">Theme</div>
+          <div class="picks">${Object.entries(THEMES).map(([k, t]) => `<button class="btn ${k === c.theme ? "" : "grey"}" data-c="${c.id}" data-theme="${k}">${t.icon} ${t.name}</button>`).join(" ")}</div>
           <div class="small">Animal ${c.photo ? "(shown if you remove the photo)" : ""}</div>
           <div class="picks">${ANIMALS.map(a => `<button class="pick ${a === c.avatar ? "sel" : ""}" data-c="${c.id}" data-a="${a}">${a}</button>`).join("")}</div>
           <div class="small">Colour</div>
@@ -399,8 +402,13 @@
     document.getElementById("back").onclick = () => go("parent");
     $app.querySelectorAll(".pick").forEach(b => b.onclick = () => {
       const c = db.children.find(x => x.id === b.dataset.c);
-      if (b.dataset.a) c.avatar = b.dataset.a; else c.colour = b.dataset.k;
+      if (b.dataset.a) c.avatar = b.dataset.a; else { c.colour = b.dataset.k; delete c.theme; }   // a plain colour replaces the theme
       save(); go("look", `${c.name}'s look is saved ✅`);
+    });
+    $app.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => {
+      const c = db.children.find(x => x.id === b.dataset.c), t = THEMES[b.dataset.theme];
+      c.theme = b.dataset.theme; c.avatar = t.icon; c.colour = t.circle;
+      save(); go("look", `${c.name} is now ${t.name} ✅`);
     });
     $app.querySelectorAll("[data-photo]").forEach(inp => inp.onchange = async () => {
       const file = inp.files[0]; if (!file) return;

@@ -41,9 +41,9 @@ function makeStarterData() {
 
   // Family
   d.children.push(
-    { id: "laksshan", name: "Laksshan", age: 9, kind: "child", avatar: "🦁", colour: "#d4f1ff" },
-    { id: "rihan",    name: "Rihan",    age: 7, kind: "child", avatar: "🐼", colour: "#e5f4e4" },
-    { id: "viyouhan", name: "Viyouhan", age: "4 months", kind: "baby", avatar: "🐣", colour: "#fff3c4" }
+    { id: "laksshan", name: "Laksshan", age: 9, kind: "child", avatar: "🚀", colour: "#16357a", theme: "space" },
+    { id: "rihan",    name: "Rihan",    age: 7, kind: "child", avatar: "🦸", colour: "#334155", theme: "hero" },
+    { id: "viyouhan", name: "Viyouhan", age: "4 months", kind: "baby", avatar: "🌙", colour: "#cfe6fb", theme: "sky" }
   );
   // Who can log in (PINs are set on first use, Stage 4)
   d.users.push(
@@ -178,6 +178,15 @@ const Store = {
   },
 };
 
+// Stage 15: each child's theme. bg = his page header, ink = text on it,
+// circle = his picture circle, accent = edge colour on his cards.
+const THEMES = {
+  space: { name: "Space Explorer", icon: "🚀", bg: "linear-gradient(135deg,#0b1a3a 0%,#16357a 70%,#1d4ed8 100%)", ink: "#ffffff", circle: "#16357a", accent: "#38bdf8" },
+  hero:  { name: "Super Hero",     icon: "🦸", bg: "linear-gradient(135deg,#1e293b 0%,#334155 60%,#7f1d1d 100%)", ink: "#ffffff", circle: "#334155", accent: "#ef4444" },
+  sky:   { name: "Soft Sky",       icon: "🌙", bg: "linear-gradient(135deg,#e0f2fe 0%,#bfdbfe 100%)", ink: "#1e3a5f", circle: "#cfe6fb", accent: "#7fb8e6" },
+};
+const FIRST_THEMES = { laksshan: "space", rihan: "hero", viyouhan: "sky" };   // Amma's choice, Dec 2026
+
 const DB = {
   // Brings data saved by an older version up to date: adds any new lists.
   upgrade(d) {
@@ -185,6 +194,11 @@ const DB = {
     const st = d.parentSettings[0];
     if (st && !st.bondSeeded && !d.teamChallenges.length) { seedChallenges(d); }
     if (st) st.bondSeeded = true;
+    // Stage 15: give each child his theme once. Photos, stars and names are not touched.
+    if (st && !st.themesSet) {
+      for (const c of d.children) { const t = THEMES[FIRST_THEMES[c.id]]; if (t) { c.theme = FIRST_THEMES[c.id]; c.avatar = t.icon; c.colour = t.circle; } }
+      st.themesSet = true;
+    }
     const bank = d.familyStarBank[0]; if (bank && !bank.goalName) bank.goalName = "Special family outing";
     return d;
   },
