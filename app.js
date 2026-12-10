@@ -114,7 +114,7 @@
     const babyStars = db.teamContributions.filter(x => x.by === "viyouhan").reduce((n, x) => n + x.amount, 0);
     const people = [
       ...db.users.filter(u => u.role === "child").map(u => { const c = childOf(u); return { id: u.id, child: c, name: c.name, stars: `⭐ ${shownStars(c.id)}`, sub: "stars" }; }),
-      { id: "parent", child: { avatar: "👩", colour: "#ffe3ef" }, name: "Amma", stars: "", sub: waitingCount() ? `🔔 ${waitingCount()} waiting for your OK` : "Approvals and settings" },
+      { id: "parent", child: { avatar: "👩", colour: "#e6f4fa" }, name: "Amma", stars: "", sub: waitingCount() ? `🔔 ${waitingCount()} waiting for your OK` : "Approvals and settings" },
     ];
     const bank = Bank.info(db);
     const edge = c => THEMES[c.theme] ? ` style="border-left:6px solid ${THEMES[c.theme].accent}"` : "";
