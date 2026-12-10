@@ -56,6 +56,25 @@
   @keyframes shake { 20%,60% { transform:translateX(-10px); } 40%,80% { transform:translateX(10px); } }
   .code { font-size:2rem; letter-spacing:4px; text-align:center; background:#fff3c4; border-radius:16px; padding:14px; margin:12px 0; font-family:monospace; }
   input.codein { font:inherit; font-size:1.4rem; text-align:center; width:100%; padding:12px; border-radius:14px; border:2px solid #d9c8ef; text-transform:uppercase; }
+  .hero { border-radius:28px; padding:14px 18px 18px; text-align:center; box-shadow:0 6px 18px #0001; }
+  .hello { font-size:1.4rem; font-weight:bold; }
+  .bigavatar { font-size:4.5rem; line-height:1.1; animation:bob 2.4s ease-in-out infinite; }
+  @keyframes bob { 50% { transform:translateY(-6px) rotate(-4deg); } }
+  .bigstar { display:inline-flex; align-items:center; gap:8px; background:#fff; border-radius:999px; padding:6px 22px; margin-top:6px; box-shadow:0 4px 0 #f0d36a; }
+  .bigstar span { font-size:2.2rem; } .bigstar b { font-size:2.4rem; color:#c98a00; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .bar { height:18px; background:#f1eafa; border-radius:999px; overflow:hidden; margin:8px 0 4px; }
+  .fill { height:100%; border-radius:999px; transition:width 1s; }
+  .small { font-size:.9rem; opacity:.85; margin-top:4px; }
+  .theme div { margin:3px 0; }
+  .shelf { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .badge { background:#fff; border-radius:18px; padding:10px 6px; text-align:center; font-size:.8rem; box-shadow:0 4px 12px #0001; filter:grayscale(1); opacity:.45; }
+  .badge.earned { filter:none; opacity:1; background:#fff8d6; }
+  .bicon { font-size:2rem; }
+  .picks { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 10px; }
+  .pick { font-size:1.6rem; width:46px; height:46px; border-radius:14px; border:3px solid transparent; background:#f7f3fc; cursor:pointer; padding:0; }
+  .pick.sel { border-color:#ffc828; }
+  .swatch { border-color:#ddd; }
   footer { text-align:center; font-size:.8rem; opacity:.6; padding:20px; }
 </style>
 </head>
@@ -63,7 +82,7 @@
 <header>
   <img src="icon-192.png" alt="">
   <h1>Han Brothers ⭐</h1>
-  <p class="sub">Stars &amp; Rewards · Stage 4 test</p>
+  <p class="sub">Stars &amp; Rewards · Stage 5 test</p>
 </header>
 <main id="app"></main>
 <footer>Your data stays on this phone only. · Data version <span id="ver"></span></footer>
@@ -87,7 +106,7 @@
     if (!settings().pinsReady) return showSetup();
     const me = currentUser();
     if (page !== "who" && page !== "pin" && page !== "forgot" && !Auth.canOpen(me, page, arg)) return showWho();
-    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins }[page])(arg);
+    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook }[page])(arg);
     window.scrollTo(0, 0);
   }
   function lock() { Session.end(); go("who"); }
@@ -260,18 +279,99 @@
     ask(); bindBack();
   }
 
-  // ---------- Child's own page ----------
+  // ---------- Child's own page (Stage 5 dashboard) ----------
+  const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}-${String(t.getDate()).padStart(2,"0")}`; };
+  function todayThemes(date = new Date()) {
+    const day = date.toLocaleDateString("en-GB", { weekday: "long" });
+    const week = Math.min(4, Math.ceil(date.getDate() / 7));
+    return { day, dayTheme: db.weeklySchedules.find(w => w.day === day)?.theme || "",
+             week, weekTheme: db.monthlyChallenges.find(m => m.week === week)?.theme || "" };
+  }
+  // The cheapest reward still out of reach, or null if he can afford them all.
+  function nextReward(balance) {
+    const open = db.rewards.filter(r => r.available).sort((a, b) => a.cost - b.cost);
+    return { next: open.find(r => r.cost > balance) || null, affordable: open.filter(r => r.cost <= balance).length };
+  }
+  function bar(pct, colour) {
+    return `<div class="bar"><div class="fill" style="width:${Math.max(0, Math.min(100, pct))}%;background:${colour}"></div></div>`;
+  }
+  function countUp(el, to) {
+    const start = performance.now(), dur = 900;
+    const step = now => { const k = Math.min(1, (now - start) / dur); el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
   function showChild(childId) {
     const c = db.children.find(x => x.id === childId);
+    const bal = DB.balance(db, childId);
     const tasks = DB.tasksFor(db, childId).filter(a => a.type === "daily");
+    const deeds = DB.tasksFor(db, childId).filter(a => a.type === "good_deed");
+    const doneToday = db.taskSubmissions.filter(s => s.childId === childId && s.date === todayStr() && s.status !== "rejected").length;
+    const th = todayThemes();
+    const { next, affordable } = nextReward(bal);
+    const earned = new Set(db.childAchievements.filter(a => a.childId === childId).map(a => a.badgeId));
     $app.innerHTML = `
-      <div class="topbar"><h2>Hi ${esc(c.name)}! ${c.avatar}</h2><button class="btn grey" id="lock">🔒 Lock</button></div>
-      <div class="card"><div class="avatar" style="background:${c.colour}">⭐</div>
-        <div class="info"><div class="name">${DB.balance(db, childId)} stars</div><div>My star balance</div></div></div>
-      <h2>📋 My tasks today</h2>
-      <div class="box"><ol>${tasks.map(a => `<li>${esc(a.name)} – ${a.stars} ⭐</li>`).join("")}</ol>
-        <p class="note">Ticking tasks done comes in Stage 6.</p></div>`;
+      <div class="hero" style="background:${c.colour}">
+        <div class="topbar"><div class="hello">Hi ${esc(c.name)}!</div><button class="btn grey" id="lock">🔒 Lock</button></div>
+        <div class="bigavatar">${c.avatar}</div>
+        <div class="bigstar"><span>⭐</span><b id="bal">0</b></div>
+        <div>my stars</div>
+      </div>
+
+      <div class="box theme">
+        <div>📅 <b>${th.day}:</b> ${esc(th.dayTheme)} day</div>
+        <div>🗓️ <b>This week:</b> ${esc(th.weekTheme)}</div>
+      </div>
+
+      <div class="box">
+        <div class="row"><b>✅ Today's tasks</b><span>${doneToday} of ${tasks.length}</span></div>
+        ${bar(tasks.length ? doneToday / tasks.length * 100 : 0, "linear-gradient(90deg,#8ce99a,#38d9a9)")}
+      </div>
+
+      <div class="box">
+        ${next ? `<div class="row"><b>🎁 My next reward</b><span>${bal} / ${next.cost} ⭐</span></div>
+          ${bar(bal / next.cost * 100, "linear-gradient(90deg,#ffe066,#ffc828)")}
+          <div class="small"><b>${next.cost - bal} more stars</b> to ${esc(next.name)}</div>`
+        : `<div><b>🎁 Wow! You have enough stars for every reward!</b></div>`}
+        ${affordable ? `<div class="small">🎉 You have enough stars for ${affordable} reward${affordable > 1 ? "s" : ""}.</div>` : ""}
+      </div>
+
+      <h2>🏅 My badges</h2>
+      <div class="shelf">${db.badges.map(b => `<div class="badge ${earned.has(b.id) ? "earned" : ""}"><div class="bicon">${b.icon}</div><div>${esc(b.name)}</div></div>`).join("")}</div>
+
+      <details open><summary>📋 My daily tasks (${tasks.length})</summary>
+        <ol>${tasks.map(a => `<li>${esc(a.name)} – ${a.stars} ⭐</li>`).join("")}</ol>
+        <p class="small">Ticking tasks done comes in Stage 6.</p></details>
+      <details><summary>💖 Good deeds (${deeds.length})</summary>
+        <ol>${deeds.map(a => `<li>${esc(a.name)} – ${a.stars} ⭐</li>`).join("")}</ol></details>
+      <details><summary>🛍️ Reward shop (${db.rewards.filter(r => r.available).length})</summary>
+        <ol>${db.rewards.filter(r => r.available).map(r => `<li class="${r.cost <= bal ? "ok" : ""}">${esc(r.name)} – ${r.cost} ⭐${r.cost <= bal ? " ✔" : ""}</li>`).join("")}</ol>
+        <p class="small">Asking for a reward comes in Stage 8.</p></details>`;
     document.getElementById("lock").onclick = lock;
+    countUp(document.getElementById("bal"), bal);
+  }
+
+  // ---------- Change the boys' animal and colour (parent only) ----------
+  const ANIMALS = ["🦁","🐼","🐯","🐻","🐨","🐰","🦊","🐸","🐵","🦄","🐶","🐱","🐧","🐢","🦖","🐬","🚀","⚽","🤖","🦸"];
+  const COLOURS = ["#d4f1ff","#e5f4e4","#ffe3ef","#fff3c4","#e8dcff","#ffe5d0","#d6f5f0","#f0f0f0"];
+  function showLook(message) {
+    const boys = db.children.filter(c => c.kind === "child");
+    $app.innerHTML = `
+      <div class="topbar"><h2>🎨 Animals and colours</h2><button class="btn grey" id="back">Back</button></div>
+      ${message ? `<p class="msg ok">${esc(message)}</p>` : ""}
+      ${boys.map(c => `
+        <div class="box">
+          <div class="row"><div class="name">${esc(c.name)}</div><div class="avatar" style="background:${c.colour}">${c.avatar}</div></div>
+          <div class="small">Animal</div>
+          <div class="picks">${ANIMALS.map(a => `<button class="pick ${a === c.avatar ? "sel" : ""}" data-c="${c.id}" data-a="${a}">${a}</button>`).join("")}</div>
+          <div class="small">Colour</div>
+          <div class="picks">${COLOURS.map(k => `<button class="pick swatch ${k === c.colour ? "sel" : ""}" style="background:${k}" data-c="${c.id}" data-k="${k}" aria-label="colour"></button>`).join("")}</div>
+        </div>`).join("")}`;
+    document.getElementById("back").onclick = () => go("parent");
+    $app.querySelectorAll(".pick").forEach(b => b.onclick = () => {
+      const c = db.children.find(x => x.id === b.dataset.c);
+      if (b.dataset.a) c.avatar = b.dataset.a; else c.colour = b.dataset.k;
+      save(); go("look", `${c.name}'s look is saved ✅`);
+    });
   }
 
   // ---------- Parent area ----------
@@ -279,7 +379,7 @@
     $app.innerHTML = `
       <div class="topbar"><h2>Parent area 👩</h2><button class="btn grey" id="lock">🔒 Lock</button></div>
       <div id="family"></div>
-      <p class="center"><button class="btn" id="pins">🔑 Change PINs</button></p>
+      <p class="center"><button class="btn" id="pins">🔑 Change PINs</button> <button class="btn" id="look">🎨 Animals and colours</button></p>
       <h2>🔍 Check my data</h2>
       <div class="box"><table id="counts"></table></div>
       <div id="lists"></div>
@@ -289,6 +389,7 @@
       <div class="box" id="tests" hidden></div>`;
     document.getElementById("lock").onclick = lock;
     document.getElementById("pins").onclick = () => go("changePins");
+    document.getElementById("look").onclick = () => go("look");
     document.getElementById("runTests").onclick = runSafetyTests;
 
     document.getElementById("family").innerHTML = db.children.map(c => `
@@ -385,6 +486,9 @@
     check("Rihan can open his own page", Auth.canOpen(rihan, "child", "rihan"));
     check("Rihan can't open Laksshan's page", !Auth.canOpen(rihan, "child", "laksshan"));
     check("Rihan can't open the parent area", !Auth.canOpen(rihan, "parent"));
+    check("Rihan can't change animals and colours", !Auth.canOpen(rihan, "look"));
+    check("Rihan's page lists only Rihan's 11 tasks", DB.tasksFor(p, "rihan").filter(a => a.type === "daily").length === 11 &&
+      DB.tasksFor(p, "rihan").every(a => !a.id.startsWith("task-laksshan")));
     const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
     check("The recovery code works, and a wrong code doesn't",
       (await Auth.checkRecovery(p, code.toLowerCase())) && !(await Auth.checkRecovery(p, "AAAA-BBBB")));
