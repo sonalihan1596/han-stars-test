@@ -96,6 +96,9 @@
   .hist .amt { font-weight:bold; text-align:right; white-space:nowrap; }
   .hist .link { padding:0; font-size:.85rem; }
   .hist li.struck > div:first-child { text-decoration:line-through; opacity:.6; }
+  .task.can { background:#fff8e1; }
+  .pill.need { background:#efe7fa; color:#6b5a85; }
+  .edit .tdesc { font-size:.9rem; }
   footer { text-align:center; font-size:.8rem; opacity:.6; padding:20px; }
 </style>
 </head>
@@ -103,7 +106,7 @@
 <header>
   <img src="icon-192.png" alt="">
   <h1>Han Brothers ⭐</h1>
-  <p class="sub">Stars &amp; Rewards · Stage 7 test</p>
+  <p class="sub">Stars &amp; Rewards · Stage 8 test</p>
 </header>
 <main id="app"></main>
 <footer>Your data stays on this phone only. · Data version <span id="ver"></span></footer>
@@ -127,7 +130,7 @@
     if (!settings().pinsReady) return showSetup();
     const me = currentUser();
     if (page !== "who" && page !== "pin" && page !== "forgot" && !Auth.canOpen(me, page, arg)) return showWho();
-    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks, history: showHistory, reset: showReset }[page])(arg);
+    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks, history: showHistory, reset: showReset, editRewards: showEditRewards }[page])(arg);
     window.scrollTo(0, 0);
   }
   function lock() { Session.end(); go("who"); }
@@ -215,7 +218,7 @@
   // ---------- Who's using the app? ----------
   function showWho() {
     const people = [
-      { id: "parent", avatar: "👩", colour: "#ffe3ef", name: "Parent", sub: Flow.pending(db).length ? `🔔 ${Flow.pending(db).length} waiting for your OK` : "Approvals and settings" },
+      { id: "parent", avatar: "👩", colour: "#ffe3ef", name: "Parent", sub: (Flow.pending(db).length + Shop.pending(db).length) ? `🔔 ${Flow.pending(db).length + Shop.pending(db).length} waiting for your OK` : "Approvals and settings" },
       ...db.users.filter(u => u.role === "child").map(u => { const c = childOf(u); return { id: u.id, avatar: c.avatar, colour: c.colour, name: c.name, sub: "My stars" }; }),
     ];
     $app.innerHTML = `<h2 class="center">Who's using the app?</h2>` + people.map(p => `
@@ -333,6 +336,7 @@
     const myTx = db.starTransactions.filter(t => t.childId === childId);
     const newTx = myTx.slice(c.seenTx || 0);
     const newStars = newTx.reduce((n, t) => n + Math.max(0, t.amount), 0);
+    const newRewards = newTx.filter(t => t.kind === "reward").map(t => t.note);
     if (newTx.length) { c.seenTx = myTx.length; save(); }
     const taskRow = (a, deed) => {
       const st = stateOf(a);
@@ -343,8 +347,10 @@
     };
     const th = todayThemes();
     const { next, affordable } = nextReward(bal);
+    const spend = Shop.spendable(db, childId);
     const earned = new Set(db.childAchievements.filter(a => a.childId === childId).map(a => a.badgeId));
     $app.innerHTML = `
+      ${newRewards.length ? `<div class="celebrate">🎁 Amma said YES to: <b>${newRewards.map(esc).join(", ")}</b>! Enjoy!</div>` : ""}
       ${newStars ? `<div class="celebrate">🎉 Amma approved! <b>+${newStars} ⭐</b></div>` : ""}
       <div class="hero" style="background:${c.colour}">
         <div class="topbar"><div class="hello">Hi ${esc(c.name)}!</div><button class="btn grey" id="lock">🔒 Lock</button></div>
@@ -381,17 +387,28 @@
         <p class="small">Did something kind? Tell Amma!</p>
         <ul class="tasks">${deeds.map(a => taskRow(a, true)).join("")}</ul></details>
       <details><summary>📜 My star history</summary>${historyList(childId, false)}</details>
-      <details><summary>🛍️ Reward shop (${db.rewards.filter(r => r.available).length})</summary>
-        <ol>${db.rewards.filter(r => r.available).map(r => `<li class="${r.cost <= bal ? "ok" : ""}">${esc(r.name)} – ${r.cost} ⭐${r.cost <= bal ? " ✔" : ""}</li>`).join("")}</ol>
-        <p class="small">Asking for a reward comes in Stage 8.</p></details>`;
+      <h2>🛍️ Reward shop</h2>
+      ${spend < bal ? `<div class="small center">⏳ ${bal - spend} stars are saved for rewards waiting for Amma.</div>` : ""}
+      <ul class="tasks">${db.rewards.filter(r => r.available).sort((a, b) => a.cost - b.cost).map(r => {
+        const w = Shop.waitingFor(db, childId, r.id);
+        const right = w ? `<span class="pill wait">Waiting for Amma's OK ⏳</span>`
+          : r.cost <= spend ? `<button class="btn small-btn" data-want="${r.id}">I want this!</button>`
+          : `<span class="pill need">${r.cost - spend} more ⭐</span>`;
+        return `<li class="task ${w ? "pending" : r.cost <= spend ? "can" : ""}"><div><b>${esc(r.name)}</b><div class="small">${r.cost} ⭐${r.description ? " · " + esc(r.description) : ""}</div></div>${right}</li>`;
+      }).join("")}</ul>`;
     document.getElementById("lock").onclick = lock;
     $app.querySelectorAll("[data-do]").forEach(b => b.onclick = () => {
       const res = Flow.submit(db, childId, b.dataset.do);
       if (res.ok) save();
       const y = window.scrollY; showChild(childId); window.scrollTo(0, y);
     });
+    $app.querySelectorAll("[data-want]").forEach(b => b.onclick = () => {
+      const res = Shop.request(db, childId, b.dataset.want);
+      if (res.ok) save();
+      const y = window.scrollY; showChild(childId); window.scrollTo(0, y);
+    });
     countUp(document.getElementById("bal"), bal);
-    if (newStars) starRain();
+    if (newStars || newRewards.length) starRain();
   }
 
   // ---------- Change the boys' animal and colour (parent only) ----------
@@ -426,7 +443,8 @@
       <div id="approvals"></div>
       <div id="family"></div>
       <p class="center"><button class="btn" id="give">💖 Give a good deed</button></p>
-      <p class="center"><button class="btn" id="edit">✏️ Edit tasks</button> <button class="btn" id="pins">🔑 Change PINs</button></p>
+      <p class="center"><button class="btn" id="edit">✏️ Edit tasks</button> <button class="btn" id="erew">🎁 Edit rewards</button></p>
+      <p class="center"><button class="btn" id="pins">🔑 Change PINs</button></p>
       <p class="center"><button class="btn" id="look">🎨 Animals and colours</button></p>
       <h2>🔍 Check my data</h2>
       <div class="box"><table id="counts"></table></div>
@@ -444,6 +462,7 @@
     document.getElementById("look").onclick = () => go("look");
     document.getElementById("give").onclick = () => go("give");
     document.getElementById("edit").onclick = () => go("editTasks");
+    document.getElementById("erew").onclick = () => go("editRewards");
     renderApprovals();
     document.getElementById("runTests").onclick = runSafetyTests;
 
@@ -573,20 +592,66 @@
   // ---------- Approvals (parent area) ----------
   function renderApprovals() {
     const list = Flow.pending(db).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const reqs = Shop.pending(db).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const el = document.getElementById("approvals");
-    if (!list.length) { el.innerHTML = `<div class="box center">✨ Nothing waiting for approval.</div>`; return; }
-    el.innerHTML = `<h2>🔔 Waiting for approval (${list.length})</h2>` + list.map(s => {
+    if (!list.length && !reqs.length) { el.innerHTML = `<div class="box center">✨ Nothing waiting for approval.</div>`; return; }
+    el.innerHTML = (reqs.length ? `<h2>🎁 Reward requests (${reqs.length})</h2>` + reqs.map(r => {
+      const c = db.children.find(x => x.id === r.childId), rw = db.rewards.find(x => x.id === r.rewardId);
+      const bal = DB.balance(db, r.childId);
+      return `<div class="box appr"><div class="row"><div class="avatar sm" style="background:${c.colour}">${c.avatar}</div>
+        <div class="info"><b>${esc(c.name)}</b> wants: ${esc(rw.name)}<div class="small">${r.cost} ⭐ · he has ${bal} ⭐ · after: ${bal - r.cost} ⭐</div></div></div>
+        <div class="row btns"><button class="btn" data-rok="${r.id}">✅ Approve</button><button class="btn grey" data-rno="${r.id}">↩️ Not now</button></div></div>`;
+    }).join("") : "") + (!list.length ? "" : `<h2>🔔 Waiting for approval (${list.length})</h2>` + list.map(s => {
       const c = db.children.find(x => x.id === s.childId), a = db.activities.find(x => x.id === s.activityId);
       const when = s.date === today() ? "today" : s.date;
       return `<div class="box appr"><div class="row"><div class="avatar sm" style="background:${c.colour}">${c.avatar}</div>
         <div class="info"><b>${esc(c.name)}</b>: ${esc(a.name)}<div class="small">${a.stars} ⭐ · ${a.type === "good_deed" ? "good deed" : "task"} · ${when}</div></div></div>
         <div class="row btns"><button class="btn" data-ok="${s.id}">✅ Approve</button><button class="btn grey" data-no="${s.id}">↩️ Not yet</button></div></div>`;
-    }).join("") + (list.length > 1 ? `<p class="center"><button class="btn" id="okall">✅ Approve all ${list.length}</button></p>` : "");
+    }).join("") + (list.length > 1 ? `<p class="center"><button class="btn" id="okall">✅ Approve all ${list.length}</button></p>` : ""));
     const after = msg => { save(); showParent(msg); };
+    el.querySelectorAll("[data-rok]").forEach(b => b.onclick = () => { const r = Shop.approve(db, b.dataset.rok); after(r.ok ? `Reward approved: ${r.row.amount} ⭐ for ${db.children.find(c => c.id === r.row.childId).name} 🎁` : r.error); });
+    el.querySelectorAll("[data-rno]").forEach(b => b.onclick = () => { Shop.decline(db, b.dataset.rno); after("Not now. No stars were taken."); });
     el.querySelectorAll("[data-ok]").forEach(b => b.onclick = () => { const r = Flow.approve(db, b.dataset.ok); after(r.ok ? `Approved: +${r.row.amount} ⭐ for ${db.children.find(c => c.id === r.row.childId).name}` : r.error); });
     el.querySelectorAll("[data-no]").forEach(b => b.onclick = () => { Flow.returnIt(db, b.dataset.no); after("Sent back. No stars were taken."); });
     const all = document.getElementById("okall");
     if (all) all.onclick = () => { let n = 0; list.forEach(s => { if (Flow.approve(db, s.id).ok) n++; }); after(`Approved ${n} ✅`); };
+  }
+
+  // ---------- Edit rewards (parent only) ----------
+  function showEditRewards() {
+    const draw = msg => {
+      $app.innerHTML = `
+        <div class="topbar"><h2>🎁 Edit rewards</h2><button class="btn grey" id="back">Back</button></div>
+        ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
+        <p class="small">Change a name, price or description, then tap 💾. Switching a reward off hides it from the shop.</p>
+        ${db.rewards.slice().sort((a, b) => a.cost - b.cost).map(r => `<div class="box edit ${r.available ? "" : "off"}">
+          <input class="tname" data-id="${r.id}" value="${esc(r.name)}" aria-label="Reward name">
+          <input class="tname tdesc" data-id="${r.id}" value="${esc(r.description || "")}" placeholder="Description (optional)">
+          <div class="row"><label style="white-space:nowrap">⭐ <input class="tstars" type="number" inputmode="numeric" min="1" data-id="${r.id}" value="${r.cost}"></label>
+          <label><input type="checkbox" class="tact" data-id="${r.id}" ${r.available ? "checked" : ""}> On</label>
+          <button class="btn small-btn" data-save="${r.id}">💾</button></div></div>`).join("")}
+        <div class="box edit new"><b>➕ Add a new reward</b>
+          <input class="tname" id="newName" placeholder="Name, e.g. Trip to the park">
+          <input class="tname" id="newDesc" placeholder="Description (optional)">
+          <div class="row"><label style="white-space:nowrap">⭐ <input class="tstars" id="newCost" type="number" inputmode="numeric" min="1" value="30"></label>
+          <button class="btn small-btn" id="add">Add</button></div></div>`;
+      document.getElementById("back").onclick = () => go("parent");
+      const val = (sel, id) => $app.querySelector(`${sel}[data-id="${id}"]`);
+      $app.querySelectorAll("[data-save]").forEach(b => b.onclick = () => {
+        const id = b.dataset.save;
+        const r = Shop.editReward(db, id, { name: val(".tname:not(.tdesc)", id).value, description: val(".tdesc", id).value,
+          cost: Number(val(".tstars", id).value), available: val(".tact", id).checked });
+        if (r.ok) save();
+        draw(r.ok ? { ok: true, text: `Saved: ${r.row.name} ✅` } : { ok: false, text: r.error });
+      });
+      document.getElementById("add").onclick = () => {
+        const r = Shop.addReward(db, { name: document.getElementById("newName").value, description: document.getElementById("newDesc").value,
+          cost: Number(document.getElementById("newCost").value) });
+        if (r.ok) save();
+        draw(r.ok ? { ok: true, text: `Added: ${r.row.name} ✅` } : { ok: false, text: r.error });
+      };
+    };
+    draw(null);
   }
 
   // ---------- Give a good deed directly (parent only) ----------
@@ -763,6 +828,28 @@
     const tasksBefore = p.activities.length;
     Stars.resetAll(p);
     check("Start fresh: stars go to 0, tasks and PINs stay", DB.balance(p, "rihan") === 0 && p.starTransactions.length === 0 && p.activities.length === tasksBefore && !!p.users[0].pinHash);
+    // Stage 8: reward shop
+    Stars.correct(p, "laksshan", 40, "Practice stars");
+    check("Laksshan can't ask for a reward he can't afford (250 ⭐)", !Shop.request(p, "laksshan", "reward-11").ok);
+    const rq = Shop.request(p, "laksshan", "reward-3");                       // Choose favourite game, 25
+    check("He asks for a 25 ⭐ reward and it waits; no stars taken yet", rq.ok && DB.balance(p, "laksshan") === 40);
+    check("Asking for the same reward twice is blocked", !Shop.request(p, "laksshan", "reward-3").ok);
+    check("Stars waiting for a reward can't be spent twice (40 - 25 leaves 15, not enough for 20)", !Shop.request(p, "laksshan", "reward-2").ok);
+    check("Amma approves: exactly 25 stars are taken off", Shop.approve(p, rq.row.id).ok && DB.balance(p, "laksshan") === 15);
+    check("Approving the same reward again takes nothing", !Shop.approve(p, rq.row.id).ok && DB.balance(p, "laksshan") === 15);
+    check("The reward shows in his star history", Stars.history(p, "laksshan")[0].kind === "reward");
+    const rq2 = Shop.request(p, "laksshan", "reward-1");                      // 15
+    check("'Not now' takes no stars", rq2.ok && Shop.decline(p, rq2.row.id).ok && DB.balance(p, "laksshan") === 15);
+    const rq3 = Shop.request(p, "laksshan", "reward-1");
+    Stars.correct(p, "laksshan", -5, "Practice fix");
+    check("If his stars dropped, approval is blocked (balance never below 0)", !Shop.approve(p, rq3.row.id).ok && DB.balance(p, "laksshan") === 10);
+    Shop.editReward(p, "reward-2", { name: "Choose family music", cost: 20, description: "", available: false });
+    Stars.correct(p, "laksshan", 30, "Practice stars");
+    check("A switched-off reward can't be asked for", !Shop.request(p, "laksshan", "reward-2").ok);
+    check("A reward with price 0 can't be saved", !!Shop.checkReward("Test", 0));
+    check("Rihan can't open Edit rewards", !Auth.canOpen(rihan, "editRewards"));
+    check("Rihan can't take stars off for Laksshan's reward",
+      !DB.add(p, "starTransactions", { childId:"rihan", amount:-25, kind:"reward", rewardRequestId: rq.row.id, createdAt: now }).ok);
     const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
     check("The recovery code works, and a wrong code doesn't",
       (await Auth.checkRecovery(p, code.toLowerCase())) && !(await Auth.checkRecovery(p, "AAAA-BBBB")));

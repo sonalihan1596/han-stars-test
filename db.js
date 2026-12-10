@@ -128,6 +128,14 @@ function checkRow(d, table, row) {
     if (row.kind === "correction" && !String(row.note || "").trim()) return "Please write a reason for the change.";
     if (row.amount < 0 && !["reward", "correction"].includes(row.kind))
       return "Stars can only be taken away for a reward or a parent correction.";
+    if (row.kind === "reward") {
+      const req = d.rewardRequests.find(x => x.id === row.rewardRequestId);
+      if (!req) return "A reward must point to a reward request.";
+      if (req.status !== "approved") return "Stars are only spent after Amma approves.";
+      if (req.childId !== row.childId) return "Only the child who asked can pay.";
+      if (row.amount !== -req.cost) return "The stars must match the reward's price.";
+    }
+    if (row.amount < 0 && DB.balance(d, row.childId) + row.amount < 0) return "Not enough stars.";
     if (row.kind === "task") {
       const sub = d.taskSubmissions.find(x => x.id === row.submissionId);
       if (!sub) return "A task star must point to a task submission.";
@@ -363,11 +371,73 @@ const Stars = {
     // An undone task goes back, so he can do it again.
     const sub = res.ok && t.submissionId && d.taskSubmissions.find(s => s.id === t.submissionId);
     if (sub) { sub.status = "returned"; sub.undone = true; }
+    const req = res.ok && t.rewardRequestId && d.rewardRequests.find(r => r.id === t.rewardRequestId);
+    if (req) { req.status = "refunded"; }
     return res;
   },
   // Start fresh: clears stars and their history. Tasks, rewards, PINs and looks stay.
   resetAll(d) {
     for (const t of ["taskSubmissions", "starTransactions", "rewardRequests", "childAchievements", "teamContributions", "notifications"]) d[t] = [];
     d.children.forEach(c => { c.seenTx = 0; });
+  },
+};
+
+// =============================================================
+//  Stage 8: the reward shop
+//  Child taps "I want this!"  ->  request is "pending" (no stars taken)
+//  Amma approves              ->  "approved" + stars taken off once
+//  Amma says "Not now"        ->  "declined", nothing taken
+// =============================================================
+const Shop = {
+  pending: d => d.rewardRequests.filter(r => r.status === "pending"),
+  // Stars he can still ask with: balance minus rewards already waiting for Amma.
+  spendable(d, childId) {
+    return DB.balance(d, childId) - d.rewardRequests.filter(r => r.childId === childId && r.status === "pending").reduce((n, r) => n + r.cost, 0);
+  },
+  waitingFor: (d, childId, rewardId) => d.rewardRequests.find(r => r.childId === childId && r.rewardId === rewardId && r.status === "pending"),
+  request(d, childId, rewardId) {
+    const rw = d.rewards.find(r => r.id === rewardId);
+    if (!rw || !rw.available) return { ok: false, error: "This reward isn't available right now." };
+    if (this.waitingFor(d, childId, rewardId)) return { ok: false, error: "Already waiting for Amma's OK." };
+    if (this.spendable(d, childId) < rw.cost) return { ok: false, error: "Not enough stars yet." };
+    const res = DB.add(d, "rewardRequests", { childId, rewardId, cost: rw.cost, status: "pending", createdAt: new Date().toISOString() });
+    if (res.ok) {
+      const c = d.children.find(x => x.id === childId);
+      DB.add(d, "notifications", { text: `${c.name} wants: ${rw.name}`, createdAt: new Date().toISOString(), rewardRequestId: res.row.id });
+    }
+    return res;
+  },
+  approve(d, requestId) {
+    const req = d.rewardRequests.find(r => r.id === requestId);
+    if (!req) return { ok: false, error: "Not found." };
+    if (req.status !== "pending") return { ok: false, error: "This one was already dealt with." };
+    const rw = d.rewards.find(r => r.id === req.rewardId);
+    req.status = "approved"; req.approvedAt = new Date().toISOString();
+    const res = DB.add(d, "starTransactions", { childId: req.childId, amount: -req.cost, kind: "reward", rewardRequestId: req.id,
+      note: rw.name, createdAt: req.approvedAt });
+    if (!res.ok) { req.status = "pending"; delete req.approvedAt; }
+    return res;
+  },
+  decline(d, requestId) {
+    const req = d.rewardRequests.find(r => r.id === requestId);
+    if (!req || req.status !== "pending") return { ok: false, error: "This one was already dealt with." };
+    req.status = "declined"; req.declinedAt = new Date().toISOString();
+    return { ok: true };
+  },
+  // ---- Editing rewards (parent only) ----
+  checkReward(name, cost) {
+    if (!String(name || "").trim()) return "Please type a reward name.";
+    if (!(Number.isInteger(cost) && cost > 0 && cost <= 10000)) return "The price must be a whole number from 1 to 10000.";
+    return null;
+  },
+  addReward(d, { name, cost, description }) {
+    const problem = this.checkReward(name, cost); if (problem) return { ok: false, error: problem };
+    return DB.add(d, "rewards", { name: name.trim(), cost, description: String(description || "").trim(), available: true });
+  },
+  editReward(d, rewardId, { name, cost, description, available }) {
+    const r = d.rewards.find(x => x.id === rewardId);
+    const problem = this.checkReward(name, cost); if (problem) return { ok: false, error: problem };
+    Object.assign(r, { name: name.trim(), cost, description: String(description || "").trim(), available });
+    return { ok: true, row: r };   // requests already waiting keep the price they were asked at
   },
 };
