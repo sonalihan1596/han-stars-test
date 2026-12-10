@@ -1,0 +1,166 @@
+// =============================================================
+//  Han Brothers – Stars & Rewards
+//  db.js : the app's "notebook" (database), saved on this phone.
+//  Stage 3. Every list below is a "table". Every row has an "id".
+//  Rows point to each other by id (for example childId), which is
+//  how the lists are linked ("relationships").
+// =============================================================
+
+const DB_KEY = "han-stars-db";
+const DB_VERSION = 1;
+
+// ---------- 1. The tables, and the rules for each ----------
+// required : fields every row must have
+// links    : fields that must point to a real row in another table
+// unique   : fields (or field groups) no two rows may share
+const SCHEMA = {
+  users:              { required: ["id", "name", "role"], links: { childId: "children" } },
+  children:           { required: ["id", "name", "kind"] },
+  activities:         { required: ["id", "name", "stars", "type"] },
+  assignedActivities: { required: ["id", "childId", "activityId"], links: { childId: "children", activityId: "activities" }, unique: [["childId", "activityId"]] },
+  taskSubmissions:    { required: ["id", "childId", "activityId", "date", "status"], links: { childId: "children", activityId: "activities" }, unique: [["childId", "activityId", "date"]] },
+  starTransactions:   { required: ["id", "childId", "amount", "kind", "createdAt"], links: { childId: "children", submissionId: "taskSubmissions", rewardRequestId: "rewardRequests" }, unique: [["submissionId"], ["rewardRequestId"]] },
+  rewards:            { required: ["id", "name", "cost"] },
+  rewardRequests:     { required: ["id", "childId", "rewardId", "status", "createdAt"], links: { childId: "children", rewardId: "rewards" } },
+  badges:             { required: ["id", "name"] },
+  childAchievements:  { required: ["id", "childId", "badgeId", "week"], links: { childId: "children", badgeId: "badges" }, unique: [["childId", "badgeId", "week"]] },
+  weeklySchedules:    { required: ["id", "day", "theme"], unique: [["day"]] },
+  monthlyChallenges:  { required: ["id", "week", "theme"], unique: [["week"]] },
+  teamChallenges:     { required: ["id", "name", "goal"] },
+  teamContributions:  { required: ["id", "childId", "amount", "createdAt"], links: { childId: "children", teamChallengeId: "teamChallenges" } },
+  familyStarBank:     { required: ["id", "name", "goal"] },
+  notifications:      { required: ["id", "text", "createdAt"] },
+  parentSettings:     { required: ["id"] },
+};
+
+// ---------- 2. Your starting content ----------
+function makeStarterData() {
+  const d = { version: DB_VERSION, nextId: 1 };
+  for (const t in SCHEMA) d[t] = [];
+
+  // Family
+  d.children.push(
+    { id: "laksshan", name: "Laksshan", age: 9, kind: "child", avatar: "🦁", colour: "#d4f1ff" },
+    { id: "rihan",    name: "Rihan",    age: 7, kind: "child", avatar: "🐼", colour: "#e5f4e4" },
+    { id: "viyouhan", name: "Viyouhan", age: "4 months", kind: "baby", avatar: "🐣", colour: "#fff3c4" }
+  );
+  // Who can log in (PINs are added in Stage 4)
+  d.users.push(
+    { id: "parent",     name: "Parent",   role: "parent", pin: null },
+    { id: "u-laksshan", name: "Laksshan", role: "child",  childId: "laksshan", pin: null },
+    { id: "u-rihan",    name: "Rihan",    role: "child",  childId: "rihan",    pin: null }
+  );
+
+  const dailyTasks = {
+    laksshan: [["Make bed", 2], ["Brush and get ready", 2], ["Pack school bag", 2], ["Complete homework", 4],
+               ["Read 20 minutes", 3], ["Practise handwriting", 2], ["Organise books and toys", 2],
+               ["Help parents", 3], ["Speak respectfully", 3], ["Help Rihan", 3], ["Brush before bed", 1]],
+    rihan:    [["Make bed", 2], ["Brush teeth", 1], ["Get ready for school", 2], ["Complete homework", 3],
+               ["Read 15 minutes", 2], ["Pack school bag", 2], ["Arrange toys", 2],
+               ["Put clothes in laundry basket", 1], ["Share with brother", 3], ["Help parents", 3], ["Brush before bed", 1]],
+  };
+  for (const childId in dailyTasks) {
+    dailyTasks[childId].forEach(([name, stars], i) => {
+      const id = `task-${childId}-${i + 1}`;
+      d.activities.push({ id, name, stars, type: "daily", active: true });
+      d.assignedActivities.push({ id: `assign-${childId}-${i + 1}`, childId, activityId: id, repeat: "daily" });
+    });
+  }
+
+  const goodDeeds = [["Helping without being asked", 5], ["Respecting elders", 4], ["Sharing toys", 4],
+    ["Helping brother", 5], ["Telling the truth", 5], ["Speaking politely", 3], ["Saying sorry sincerely", 3],
+    ["Controlling anger", 4], ["Solving arguments peacefully", 5], ["Showing kindness", 5],
+    ["Taking responsibility", 4], ["Being patient", 3]];
+  goodDeeds.forEach(([name, stars], i) => {
+    const id = `deed-${i + 1}`;
+    d.activities.push({ id, name, stars, type: "good_deed", active: true });
+    for (const childId of ["laksshan", "rihan"])
+      d.assignedActivities.push({ id: `assign-${childId}-deed-${i + 1}`, childId, activityId: id, repeat: "any time" });
+  });
+
+  const rewards = [[15, "Choose bedtime story"], [20, "Choose family music"], [25, "Choose favourite game"],
+    [35, "Choose weekend activity"], [40, "Extra 15 minutes playtime"], [45, "Choose special snack"],
+    [60, "One-on-one outing with parent"], [70, "Choose family movie"], [120, "Special family outing"],
+    [180, "Choose new toy or book"], [250, "Special surprise gift"]];
+  rewards.forEach(([cost, name], i) =>
+    d.rewards.push({ id: `reward-${i + 1}`, name, cost, description: "", available: true }));
+
+  [["Monday", "Responsibility"], ["Tuesday", "Learning"], ["Wednesday", "Helping"],
+   ["Thursday", "Respect and kindness"], ["Friday", "Homework"], ["Saturday", "Teamwork"],
+   ["Sunday", "Family bonding and weekly review"]]
+    .forEach(([day, theme]) => d.weeklySchedules.push({ id: `day-${day.toLowerCase()}`, day, theme }));
+
+  [[1, "Responsibility"], [2, "Learning"], [3, "Kindness"], [4, "Teamwork"]]
+    .forEach(([week, theme]) => d.monthlyChallenges.push({ id: `week-${week}`, week, theme }));
+
+  [["Morning Champion", "🌅"], ["Homework Hero", "📚"], ["Helping Hands", "🤝"],
+   ["Kindness Star", "💖"], ["Best Brother", "👦"], ["Little Leader", "👑"]]
+    .forEach(([name, icon], i) => d.badges.push({ id: `badge-${i + 1}`, name, icon }));
+
+  d.familyStarBank.push({ id: "bank", name: "Family Treasure Bank", goal: 200 });
+  d.parentSettings.push({ id: "settings", appName: "Han Brothers – Stars & Rewards", createdOn: new Date().toISOString() });
+  return d;
+}
+
+// ---------- 3. Checking a row before it is saved ----------
+function checkRow(d, table, row) {
+  const s = SCHEMA[table];
+  if (!s) return `There is no list called "${table}".`;
+  for (const f of s.required)
+    if (row[f] === undefined || row[f] === null || row[f] === "") return `"${f}" is missing.`;
+  for (const f in s.links || {})
+    if (row[f] != null && !d[s.links[f]].some(r => r.id === row[f]))
+      return `"${f}" points to "${row[f]}", which does not exist.`;
+  if (d[table].some(r => r.id === row.id)) return `A row with id "${row.id}" already exists.`;
+  for (const group of s.unique || []) {
+    if (group.some(f => row[f] == null)) continue;
+    if (d[table].some(r => group.every(f => r[f] === row[f])))
+      return `Duplicate blocked: ${group.join(" + ")} already used.`;
+  }
+  if (table === "activities" && !(Number.isInteger(row.stars) && row.stars > 0))
+    return "Star value must be a whole number above 0.";
+  if (table === "rewards" && !(Number.isInteger(row.cost) && row.cost > 0))
+    return "Reward cost must be a whole number above 0.";
+  if (table === "starTransactions") {
+    if (!Number.isInteger(row.amount) || row.amount === 0) return "Star amount must be a whole number, not 0.";
+    // No automatic deductions: stars only go down for an approved reward or a parent correction.
+    if (row.amount < 0 && !["reward", "correction"].includes(row.kind))
+      return "Stars can only be taken away for a reward or a parent correction.";
+    if (row.kind === "task") {
+      const sub = d.taskSubmissions.find(x => x.id === row.submissionId);
+      if (!sub) return "A task star must point to a task submission.";
+      if (sub.status !== "approved") return "Stars are only given after the parent approves.";
+      if (sub.childId !== row.childId) return "The star must go to the child who did the task.";
+    }
+  }
+  return null; // all good
+}
+
+// ---------- 4. Load, save, add ----------
+const DB = {
+  load() {
+    const raw = localStorage.getItem(DB_KEY);
+    if (!raw) { const fresh = makeStarterData(); this.save(fresh); return fresh; }
+    return JSON.parse(raw);
+  },
+  save(d) { localStorage.setItem(DB_KEY, JSON.stringify(d)); },
+  // Adds a row if it passes every rule. Returns { ok, error, row }.
+  add(d, table, row) {
+    row = { ...row };
+    if (!row.id) row.id = `${table}-${d.nextId++}`;
+    const error = checkRow(d, table, row);
+    if (error) return { ok: false, error };
+    d[table].push(row);
+    return { ok: true, row };
+  },
+  // A child's balance is always worked out from their star history, never typed in.
+  balance(d, childId) {
+    return d.starTransactions.filter(t => t.childId === childId).reduce((sum, t) => sum + t.amount, 0);
+  },
+  tasksFor(d, childId) {
+    return d.assignedActivities.filter(a => a.childId === childId)
+      .map(a => d.activities.find(x => x.id === a.activityId));
+  },
+  starter: makeStarterData,
+  schema: SCHEMA,
+};

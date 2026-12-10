@@ -15,6 +15,7 @@
   header { text-align:center; padding:28px 16px 8px; }
   header img { width:92px; height:92px; border-radius:24px; box-shadow:0 6px 16px #0002; }
   h1 { margin:10px 0 2px; font-size:1.6rem; }
+  h2 { font-size:1.2rem; margin:22px 4px 6px; }
   .sub { margin:0; opacity:.75; }
   main { max-width:480px; margin:0 auto; padding:16px; }
   .card { background:#fff; border-radius:24px; padding:16px 18px; margin:14px 0;
@@ -22,14 +23,20 @@
   .avatar { font-size:2.6rem; width:64px; height:64px; border-radius:50%; display:grid; place-items:center; flex:none; }
   .info { flex:1; }
   .name { font-size:1.25rem; font-weight:bold; }
-  .stars { font-size:1.1rem; }
-  button { font:inherit; border:none; border-radius:999px; padding:10px 16px; font-weight:bold;
+  .box { background:#fff; border-radius:22px; padding:12px 16px; margin:12px 0; box-shadow:0 6px 18px #0001; }
+  table { width:100%; border-collapse:collapse; font-size:.95rem; }
+  td { padding:5px 2px; border-bottom:1px dashed #eadff5; }
+  td.n { text-align:right; font-weight:bold; white-space:nowrap; }
+  details { background:#fff; border-radius:18px; margin:10px 0; padding:10px 16px; box-shadow:0 4px 12px #0001; }
+  summary { font-weight:bold; cursor:pointer; }
+  details ol, details ul { margin:8px 0 4px; padding-left:22px; }
+  details li { margin:3px 0; }
+  button { font:inherit; border:none; border-radius:999px; padding:10px 18px; font-weight:bold;
            background:var(--gold); color:#5a3d00; box-shadow:0 4px 0 #e0a400; cursor:pointer; }
   button:active { transform:translateY(3px); box-shadow:0 1px 0 #e0a400; }
-  .pop { animation:pop .5s; }
-  @keyframes pop { 50% { transform:scale(1.25); } }
+  .center { text-align:center; }
+  .ok { color:#2b8a3e; } .bad { color:#c92a2a; }
   .note { background:#fff8; border-radius:18px; padding:12px 16px; font-size:.95rem; }
-  .reset { background:#eee; color:#555; box-shadow:0 4px 0 #ccc; }
   footer { text-align:center; font-size:.8rem; opacity:.6; padding:20px; }
 </style>
 </head>
@@ -37,43 +44,104 @@
 <header>
   <img src="icon-192.png" alt="">
   <h1>Han Brothers ⭐</h1>
-  <p class="sub">Stars &amp; Rewards · test version</p>
+  <p class="sub">Stars &amp; Rewards · Stage 3 test</p>
 </header>
 <main>
-  <div class="card">
-    <div class="avatar" style="background:#d4f1ff">🦁</div>
-    <div class="info"><div class="name">Laksshan</div><div class="stars" id="s-laksshan">⭐ 0 test stars</div></div>
-    <button onclick="addStar('laksshan')">+1 ⭐</button>
-  </div>
-  <div class="card">
-    <div class="avatar" style="background:#e5f4e4">🐼</div>
-    <div class="info"><div class="name">Rihan</div><div class="stars" id="s-rihan">⭐ 0 test stars</div></div>
-    <button onclick="addStar('rihan')">+1 ⭐</button>
-  </div>
-  <div class="card">
-    <div class="avatar" style="background:#fff3c4">🐣</div>
-    <div class="info"><div class="name">Viyouhan</div><div class="stars">Happy moments 💛</div></div>
-  </div>
-  <div class="note">
-    <b>Test 1:</b> tap +1 ⭐ a few times, close the app, open it again. The stars should still be there.<br>
-    <b>Test 2:</b> turn on airplane mode and open the app. It should still open.
-  </div>
-  <p style="text-align:center"><button class="reset" onclick="resetStars()">Reset test stars</button></p>
+  <div id="family"></div>
+
+  <h2>🔍 Check my data</h2>
+  <div class="box"><table id="counts"></table></div>
+  <div id="lists"></div>
+
+  <h2>🛡️ Safety tests</h2>
+  <div class="note">These try to break the rules on a practice copy. Your real data is not changed.</div>
+  <p class="center"><button onclick="runSafetyTests()">Run safety tests</button></p>
+  <div class="box" id="tests" hidden></div>
 </main>
-<footer>Your data stays on this phone only.</footer>
+<footer>Your data stays on this phone only. · Data version <span id="ver"></span></footer>
+
+<script src="db.js"></script>
 <script>
-  const KEY = "han-stars-test";
-  const load = () => JSON.parse(localStorage.getItem(KEY) || '{"laksshan":0,"rihan":0}');
-  function show() {
-    const d = load();
-    for (const k of ["laksshan","rihan"]) document.getElementById("s-"+k).textContent = "⭐ " + d[k] + " test stars";
+  localStorage.removeItem("han-stars-test");          // tidy away the Stage 2 test stars
+  const db = DB.load();
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+  document.getElementById("ver").textContent = db.version;
+
+  // Family cards
+  document.getElementById("family").innerHTML = db.children.map(c => `
+    <div class="card">
+      <div class="avatar" style="background:${c.colour}">${c.avatar}</div>
+      <div class="info"><div class="name">${esc(c.name)}</div>
+        <div>${c.kind === "baby" ? "Happy moments 💛" : "⭐ " + DB.balance(db, c.id) + " stars · " + DB.tasksFor(db, c.id).filter(a => a.type === "daily").length + " daily tasks"}</div>
+      </div>
+    </div>`).join("");
+
+  // Counts, with what we expect to see
+  const expected = { children:3, users:3, activities:34, assignedActivities:46, rewards:11, badges:6,
+    weeklySchedules:7, monthlyChallenges:4, familyStarBank:1, parentSettings:1 };
+  const labels = { users:"Logins", children:"Family members", activities:"Tasks and good deeds",
+    assignedActivities:"Task-to-child links", taskSubmissions:"Task submissions", starTransactions:"Star history",
+    rewards:"Rewards", rewardRequests:"Reward requests", badges:"Badges", childAchievements:"Badges earned",
+    weeklySchedules:"Weekly themes", monthlyChallenges:"Monthly themes", teamChallenges:"Brother Bond challenges",
+    teamContributions:"Treasure Bank deposits", familyStarBank:"Family Treasure Bank", notifications:"Notifications",
+    parentSettings:"Parent settings" };
+  document.getElementById("counts").innerHTML = Object.keys(DB.schema).map(t => {
+    const n = db[t].length, want = expected[t] ?? 0;
+    return `<tr><td>${labels[t]}</td><td class="n ${n === want ? "ok" : "bad"}">${n} ${n === want ? "✅" : "❗ expected " + want}</td></tr>`;
+  }).join("");
+
+  // Lists you can open
+  const daily = id => DB.tasksFor(db, id).filter(a => a.type === "daily");
+  const li = arr => arr.map(x => `<li>${x}</li>`).join("");
+  const sections = [
+    ["🦁 Laksshan's daily tasks", "ol", daily("laksshan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
+    ["🐼 Rihan's daily tasks", "ol", daily("rihan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
+    ["💖 Good deeds (both boys)", "ol", db.activities.filter(a => a.type === "good_deed").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
+    ["🎁 Reward shop", "ol", db.rewards.map(r => `${esc(r.name)} – ${r.cost} ⭐`)],
+    ["📅 Weekly themes", "ul", db.weeklySchedules.map(w => `<b>${w.day}</b>: ${esc(w.theme)}`)],
+    ["🗓️ Monthly themes", "ul", db.monthlyChallenges.map(m => `<b>Week ${m.week}</b>: ${esc(m.theme)}`)],
+    ["🏅 Badges", "ul", db.badges.map(b => `${b.icon} ${esc(b.name)}`)],
+  ];
+  document.getElementById("lists").innerHTML = sections.map(([title, tag, items]) =>
+    `<details><summary>${title} (${items.length})</summary><${tag}>${li(items)}</${tag}></details>`).join("");
+
+  // Safety tests: each one tries something the rules should allow or block.
+  function runSafetyTests() {
+    const p = DB.starter();                                  // practice copy, never saved
+    const now = new Date().toISOString();
+    const results = [];
+    const expect = (label, res, shouldWork) =>
+      results.push({ label, pass: res.ok === shouldWork, why: res.error || "" });
+
+    const sub = DB.add(p, "taskSubmissions", { childId:"laksshan", activityId:"task-laksshan-1", date:"2026-12-10", status:"pending" }).row;
+    expect("Laksshan submits 'Make bed'", { ok: !!sub }, true);
+    expect("Submitting 'Make bed' twice on the same day is blocked",
+      DB.add(p, "taskSubmissions", { childId:"laksshan", activityId:"task-laksshan-1", date:"2026-12-10", status:"pending" }), false);
+    expect("Stars before parent approval are blocked",
+      DB.add(p, "starTransactions", { childId:"laksshan", amount:2, kind:"task", submissionId:sub.id, createdAt:now }), false);
+    sub.status = "approved";
+    expect("After approval, 2 stars are credited",
+      DB.add(p, "starTransactions", { childId:"laksshan", amount:2, kind:"task", submissionId:sub.id, createdAt:now }), true);
+    expect("Crediting the same task a second time is blocked",
+      DB.add(p, "starTransactions", { childId:"laksshan", amount:2, kind:"task", submissionId:sub.id, createdAt:now }), false);
+    expect("Giving Laksshan's task stars to Rihan is blocked",
+      DB.add(p, "starTransactions", { childId:"rihan", amount:2, kind:"task", submissionId:sub.id, createdAt:now }), false);
+    expect("Taking stars away for a missed task is blocked",
+      DB.add(p, "starTransactions", { childId:"rihan", amount:-3, kind:"missed", createdAt:now }), false);
+    expect("Stars for a child who doesn't exist are blocked",
+      DB.add(p, "starTransactions", { childId:"nobody", amount:2, kind:"bonus", createdAt:now }), false);
+    expect("A task worth 0 stars is blocked",
+      DB.add(p, "activities", { name:"Test", stars:0, type:"daily" }), false);
+    const bal = DB.balance(p, "laksshan");
+    results.push({ label:"Laksshan's balance is now 2 stars", pass: bal === 2, why: "balance = " + bal });
+
+    const passed = results.filter(r => r.pass).length;
+    const el = document.getElementById("tests");
+    el.hidden = false;
+    el.innerHTML = `<p><b>${passed} of ${results.length} tests passed ${passed === results.length ? "🎉" : "❗"}</b></p><ol>` +
+      results.map(r => `<li class="${r.pass ? "ok" : "bad"}">${r.pass ? "✅" : "❌"} ${r.label}${r.pass ? "" : " – " + esc(r.why)}</li>`).join("") + "</ol>";
   }
-  function addStar(k) {
-    const d = load(); d[k]++; localStorage.setItem(KEY, JSON.stringify(d)); show();
-    const el = document.getElementById("s-"+k); el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop");
-  }
-  function resetStars() { localStorage.removeItem(KEY); show(); }
-  show();
+
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
 </body>
