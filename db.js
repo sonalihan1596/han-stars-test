@@ -158,12 +158,29 @@ function checkRow(d, table, row) {
 }
 
 // ---------- 4. Load, save, add ----------
+// The phone's big storage (IndexedDB), with simple get and set.
+const Store = {
+  ok: false, queue: Promise.resolve(), lastError: null, _db: null,
+  open() {
+    return this._db || (this._db = new Promise((res, rej) => {
+      const r = indexedDB.open("han-stars", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("kv");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    }));
+  },
+  async get(key) {
+    const db = await this.open();
+    return new Promise((res, rej) => { const q = db.transaction("kv").objectStore("kv").get(key); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  },
+  async set(key, value) {
+    const db = await this.open();
+    return new Promise((res, rej) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(value, key); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+  },
+};
+
 const DB = {
-  load() {
-    const raw = localStorage.getItem(DB_KEY);
-    if (!raw) { const fresh = makeStarterData(); this.save(fresh); return fresh; }
-    const d = JSON.parse(raw);
-    // Upgrades for phones that started on an older version: add any new lists.
+  // Brings data saved by an older version up to date: adds any new lists.
+  upgrade(d) {
     for (const t in SCHEMA) if (!d[t]) d[t] = [];
     const st = d.parentSettings[0];
     if (st && !st.bondSeeded && !d.teamChallenges.length) { seedChallenges(d); }
@@ -171,7 +188,38 @@ const DB = {
     const bank = d.familyStarBank[0]; if (bank && !bank.goalName) bank.goalName = "Special family outing";
     return d;
   },
-  save(d) { localStorage.setItem(DB_KEY, JSON.stringify(d)); },
+  // Old way (Stages 3 to 10): the browser's small "localStorage", about 5 MB.
+  load() {
+    const raw = localStorage.getItem(DB_KEY);
+    if (!raw) return makeStarterData();
+    return this.upgrade(JSON.parse(raw));
+  },
+  // Stage 11: the data now lives in IndexedDB, the browser's big storage, so years of stars fit.
+  // The first time, it moves the data across from localStorage.
+  async loadAsync() {
+    try {
+      const raw = await Store.get("db");
+      if (raw) { Store.ok = true; return this.upgrade(JSON.parse(raw)); }
+      const d = this.load();                       // older data, or a fresh start
+      await Store.set("db", JSON.stringify(d));
+      if ((await Store.get("db")) && localStorage.getItem(DB_KEY)) {
+        localStorage.setItem(DB_KEY + "-moved", "yes");
+        localStorage.removeItem(DB_KEY);           // moved safely, free the small storage
+      }
+      Store.ok = true;
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      return d;
+    } catch (e) {
+      Store.ok = false;                            // IndexedDB not available: keep using localStorage
+      return this.load();
+    }
+  },
+  save(d) {
+    if (d.notifications.length > 100) d.notifications = d.notifications.slice(-100);   // keep only the latest 100
+    const json = JSON.stringify(d);
+    if (Store.ok) Store.queue = Store.queue.then(() => Store.set("db", json)).catch(e => { Store.lastError = String(e); });
+    else localStorage.setItem(DB_KEY, json);
+  },
   // Adds a row if it passes every rule. Returns { ok, error, row }.
   add(d, table, row) {
     row = { ...row };
@@ -291,7 +339,11 @@ const Flow = {
   todayFor(d, childId, activityId, date = today()) {
     return d.taskSubmissions.find(s => s.childId === childId && s.activityId === activityId && s.date === date && s.status !== "returned");
   },
+  // Stage 11: a missed task can be marked for up to 7 days back (today and the 6 days before).
+  BACK_DAYS: 7,
+  dateAllowed(date) { return date <= today() && date > addDays(today(), -this.BACK_DAYS); },
   submit(d, childId, activityId, date = today()) {
+    if (!this.dateAllowed(date)) return { ok: false, error: "Tasks can only be marked for the last 7 days." };
     if (!d.assignedActivities.some(a => a.childId === childId && a.activityId === activityId))
       return { ok: false, error: "That task isn't on this child's list." };
     const res = DB.add(d, "taskSubmissions", { childId, activityId, date, status: "pending", createdAt: new Date().toISOString() });
@@ -363,9 +415,14 @@ const Stars = {
       .reverse();
   },
   // Stars earned (positive entries only) from a date, "YYYY-MM-DD", up to now.
+  // The day a star belongs to: a task's stars count on the day the task was done, even if marked late.
+  dayOf(d, t) {
+    if (t.submissionId) { const s = d.taskSubmissions.find(x => x.id === t.submissionId); if (s) return s.date; }
+    return today(new Date(t.createdAt));
+  },
   earnedSince(d, childId, fromDate) {
     // Counts stars earned, minus Amma's fixes. Spending on rewards doesn't lower it.
-    return d.starTransactions.filter(t => t.childId === childId && (t.amount > 0 || t.kind === "correction") && today(new Date(t.createdAt)) >= fromDate)
+    return d.starTransactions.filter(t => t.childId === childId && (t.amount > 0 || t.kind === "correction") && this.dayOf(d, t) >= fromDate)
       .reduce((n, t) => n + t.amount, 0);
   },
   weekStart(t = new Date()) { const x = new Date(t); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return today(x); }, // Monday
@@ -509,10 +566,10 @@ const Report = {
   dates(from, to) { const out = []; for (let x = from; x <= to; x = addDays(x, 1)) out.push(x); return out; },
   forChild(d, childId, from, to) {
     const inRange = s => s >= from && s <= to;
-    const tx = d.starTransactions.filter(t => t.childId === childId && inRange(today(new Date(t.createdAt))));
+    const tx = d.starTransactions.filter(t => t.childId === childId && inRange(Stars.dayOf(d, t)));
     const perDay = {};
     for (const day of this.dates(from, to)) perDay[day] = 0;
-    for (const t of tx) if (t.amount > 0 || t.kind === "correction") perDay[today(new Date(t.createdAt))] += t.amount;
+    for (const t of tx) if (t.amount > 0 || t.kind === "correction") perDay[Stars.dayOf(d, t)] += t.amount;
     const earned = Object.values(perDay).reduce((a, b) => a + b, 0);
     const spent = -tx.filter(t => t.kind === "reward").reduce((n, t) => n + t.amount, 0);
     const subs = d.taskSubmissions.filter(s => s.childId === childId && s.status === "approved" && inRange(s.date));
