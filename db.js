@@ -114,7 +114,8 @@ function checkRow(d, table, row) {
   if (d[table].some(r => r.id === row.id)) return `A row with id "${row.id}" already exists.`;
   for (const group of s.unique || []) {
     if (group.some(f => row[f] == null)) continue;
-    if (d[table].some(r => group.every(f => r[f] === row[f])))
+    // A task sent back with "Not yet" doesn't count, so he can try again.
+    if (d[table].some(r => r.status !== "returned" && group.every(f => r[f] === row[f])))
       return `Duplicate blocked: ${group.join(" + ")} already used.`;
   }
   if (table === "activities" && !(Number.isInteger(row.stars) && row.stars > 0))
@@ -131,6 +132,8 @@ function checkRow(d, table, row) {
       if (!sub) return "A task star must point to a task submission.";
       if (sub.status !== "approved") return "Stars are only given after the parent approves.";
       if (sub.childId !== row.childId) return "The star must go to the child who did the task.";
+      const act = d.activities.find(a => a.id === sub.activityId);
+      if (row.amount !== act.stars) return "The stars must match the task's star value.";
     }
   }
   return null; // all good
@@ -159,7 +162,8 @@ const DB = {
   },
   tasksFor(d, childId) {
     return d.assignedActivities.filter(a => a.childId === childId)
-      .map(a => d.activities.find(x => x.id === a.activityId));
+      .map(a => d.activities.find(x => x.id === a.activityId))
+      .filter(a => a && a.active !== false);
   },
   starter: makeStarterData,
   schema: SCHEMA,
@@ -246,4 +250,77 @@ const Session = {
   start(userId) { sessionStorage.setItem(this.KEY, JSON.stringify({ userId, lastActive: Date.now() })); },
   touch() { const s = this.get(); if (s) { s.lastActive = Date.now(); sessionStorage.setItem(this.KEY, JSON.stringify(s)); } },
   end() { sessionStorage.removeItem(this.KEY); },
+};
+
+// =============================================================
+//  Stage 6: tasks and approvals
+//  Child taps "I did it!"  ->  submission is "pending"
+//  Amma approves           ->  "approved" + one star transaction
+//  Amma says "Not yet"     ->  "returned", no stars taken, he can try again
+// =============================================================
+const today = (t = new Date()) =>
+  `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+
+const Flow = {
+  // Today's submission for this child and task (ignores ones sent back).
+  todayFor(d, childId, activityId, date = today()) {
+    return d.taskSubmissions.find(s => s.childId === childId && s.activityId === activityId && s.date === date && s.status !== "returned");
+  },
+  submit(d, childId, activityId, date = today()) {
+    if (!d.assignedActivities.some(a => a.childId === childId && a.activityId === activityId))
+      return { ok: false, error: "That task isn't on this child's list." };
+    const res = DB.add(d, "taskSubmissions", { childId, activityId, date, status: "pending", createdAt: new Date().toISOString() });
+    if (res.ok) {
+      const c = d.children.find(x => x.id === childId), a = d.activities.find(x => x.id === activityId);
+      DB.add(d, "notifications", { text: `${c.name}: ${a.name}`, createdAt: new Date().toISOString(), submissionId: res.row.id });
+    }
+    return res;
+  },
+  pending: d => d.taskSubmissions.filter(s => s.status === "pending"),
+  approve(d, submissionId) {
+    const sub = d.taskSubmissions.find(s => s.id === submissionId);
+    if (!sub) return { ok: false, error: "Not found." };
+    if (sub.status !== "pending") return { ok: false, error: "This one was already dealt with." };
+    const act = d.activities.find(a => a.id === sub.activityId);
+    sub.status = "approved"; sub.approvedAt = new Date().toISOString();
+    const res = DB.add(d, "starTransactions", { childId: sub.childId, amount: act.stars, kind: "task", submissionId: sub.id,
+      note: act.name, createdAt: sub.approvedAt });
+    if (!res.ok) { sub.status = "pending"; delete sub.approvedAt; }   // undo if the stars were refused
+    return res;
+  },
+  returnIt(d, submissionId) {
+    const sub = d.taskSubmissions.find(s => s.id === submissionId);
+    if (!sub || sub.status !== "pending") return { ok: false, error: "This one was already dealt with." };
+    sub.status = "returned"; sub.returnedAt = new Date().toISOString();
+    return { ok: true };
+  },
+  // Amma gives a good deed directly, without the child asking.
+  give(d, childId, activityId, date = today()) {
+    const existing = this.todayFor(d, childId, activityId, date);
+    if (existing && existing.status === "approved") return { ok: false, error: "Already given today." };
+    const sub = existing || this.submit(d, childId, activityId, date).row;
+    if (!sub) return { ok: false, error: "Could not record it." };
+    sub.byParent = !existing;
+    return this.approve(d, sub.id);
+  },
+  // ---- Editing tasks (parent only) ----
+  checkTask(name, stars) {
+    if (!String(name || "").trim()) return "Please type a task name.";
+    if (!(Number.isInteger(stars) && stars > 0 && stars <= 100)) return "Stars must be a whole number from 1 to 100.";
+    return null;
+  },
+  addTask(d, { name, stars, type, childIds }) {
+    const problem = this.checkTask(name, stars); if (problem) return { ok: false, error: problem };
+    const res = DB.add(d, "activities", { name: name.trim(), stars, type, active: true });
+    if (!res.ok) return res;
+    for (const childId of childIds)
+      DB.add(d, "assignedActivities", { childId, activityId: res.row.id, repeat: type === "daily" ? "daily" : "any time" });
+    return res;
+  },
+  editTask(d, activityId, { name, stars, active }) {
+    const a = d.activities.find(x => x.id === activityId);
+    const problem = this.checkTask(name, stars); if (problem) return { ok: false, error: problem };
+    a.name = name.trim(); a.stars = stars; a.active = active;   // past stars stay as they were earned
+    return { ok: true, row: a };
+  },
 };

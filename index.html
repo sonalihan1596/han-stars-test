@@ -75,6 +75,21 @@
   .pick { font-size:1.6rem; width:46px; height:46px; border-radius:14px; border:3px solid transparent; background:#f7f3fc; cursor:pointer; padding:0; }
   .pick.sel { border-color:#ffc828; }
   .swatch { border-color:#ddd; }
+  .tasks { list-style:none; padding:0; margin:8px 0; }
+  .task { display:flex; justify-content:space-between; align-items:center; gap:10px; background:#fff; border-radius:18px; padding:10px 14px; margin:8px 0; box-shadow:0 4px 12px #0001; }
+  .task.pending { background:#fff6d6; } .task.approved { background:#e6f8ea; }
+  .small-btn { padding:8px 14px; font-size:.95rem; white-space:nowrap; }
+  .pill { border-radius:999px; padding:6px 10px; font-size:.85rem; font-weight:bold; white-space:nowrap; }
+  .pill.wait { background:#ffe8a3; color:#7a5600; } .pill.done { background:#c3f0cd; color:#1f6b33; }
+  .celebrate { background:#fff; border-radius:20px; padding:12px; text-align:center; font-size:1.2rem; margin-bottom:12px; box-shadow:0 6px 18px #0002; animation:pop .6s; }
+  @keyframes pop { 0% { transform:scale(.6); } 70% { transform:scale(1.08); } }
+  .rain { position:fixed; top:-40px; font-size:28px; pointer-events:none; animation:fall 2.4s ease-in forwards; z-index:9; }
+  @keyframes fall { to { transform:translateY(110vh) rotate(360deg); } }
+  .avatar.sm { width:44px; height:44px; font-size:1.6rem; }
+  .appr .btns { justify-content:flex-end; margin-top:8px; }
+  .edit input.tname { width:100%; font:inherit; padding:8px 10px; border-radius:12px; border:2px solid #e3d6f3; margin-bottom:8px; }
+  .edit input.tstars { width:64px; font:inherit; padding:6px; border-radius:10px; border:2px solid #e3d6f3; }
+  .edit.off { opacity:.55; } .edit.new { background:#fdfaff; }
   footer { text-align:center; font-size:.8rem; opacity:.6; padding:20px; }
 </style>
 </head>
@@ -82,7 +97,7 @@
 <header>
   <img src="icon-192.png" alt="">
   <h1>Han Brothers ⭐</h1>
-  <p class="sub">Stars &amp; Rewards · Stage 5 test</p>
+  <p class="sub">Stars &amp; Rewards · Stage 6 test</p>
 </header>
 <main id="app"></main>
 <footer>Your data stays on this phone only. · Data version <span id="ver"></span></footer>
@@ -106,7 +121,7 @@
     if (!settings().pinsReady) return showSetup();
     const me = currentUser();
     if (page !== "who" && page !== "pin" && page !== "forgot" && !Auth.canOpen(me, page, arg)) return showWho();
-    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook }[page])(arg);
+    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks }[page])(arg);
     window.scrollTo(0, 0);
   }
   function lock() { Session.end(); go("who"); }
@@ -194,7 +209,7 @@
   // ---------- Who's using the app? ----------
   function showWho() {
     const people = [
-      { id: "parent", avatar: "👩", colour: "#ffe3ef", name: "Parent", sub: "Approvals and settings" },
+      { id: "parent", avatar: "👩", colour: "#ffe3ef", name: "Parent", sub: Flow.pending(db).length ? `🔔 ${Flow.pending(db).length} waiting for your OK` : "Approvals and settings" },
       ...db.users.filter(u => u.role === "child").map(u => { const c = childOf(u); return { id: u.id, avatar: c.avatar, colour: c.colour, name: c.name, sub: "My stars" }; }),
     ];
     $app.innerHTML = `<h2 class="center">Who's using the app?</h2>` + people.map(p => `
@@ -280,7 +295,7 @@
   }
 
   // ---------- Child's own page (Stage 5 dashboard) ----------
-  const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,"0")}-${String(t.getDate()).padStart(2,"0")}`; };
+  const todayStr = () => today();
   function todayThemes(date = new Date()) {
     const day = date.toLocaleDateString("en-GB", { weekday: "long" });
     const week = Math.min(4, Math.ceil(date.getDate() / 7));
@@ -305,11 +320,26 @@
     const bal = DB.balance(db, childId);
     const tasks = DB.tasksFor(db, childId).filter(a => a.type === "daily");
     const deeds = DB.tasksFor(db, childId).filter(a => a.type === "good_deed");
-    const doneToday = db.taskSubmissions.filter(s => s.childId === childId && s.date === todayStr() && s.status !== "rejected").length;
+    const stateOf = a => Flow.todayFor(db, childId, a.id);
+    const doneToday = tasks.filter(a => stateOf(a)?.status === "approved").length;
+    const waitingToday = tasks.filter(a => stateOf(a)?.status === "pending").length;
+    // Celebrate stars Amma approved since he last looked.
+    const myTx = db.starTransactions.filter(t => t.childId === childId);
+    const newTx = myTx.slice(c.seenTx || 0);
+    const newStars = newTx.reduce((n, t) => n + Math.max(0, t.amount), 0);
+    if (newTx.length) { c.seenTx = myTx.length; save(); }
+    const taskRow = (a, deed) => {
+      const st = stateOf(a);
+      const right = !st ? `<button class="btn small-btn" data-do="${a.id}">${deed ? "I did this!" : "I did it!"}</button>`
+        : st.status === "pending" ? `<span class="pill wait">Waiting for Amma's OK ⏳</span>`
+        : `<span class="pill done">✅ +${a.stars} ⭐</span>`;
+      return `<li class="task ${st ? st.status : ""}"><div><b>${esc(a.name)}</b><div class="small">${a.stars} ⭐</div></div>${right}</li>`;
+    };
     const th = todayThemes();
     const { next, affordable } = nextReward(bal);
     const earned = new Set(db.childAchievements.filter(a => a.childId === childId).map(a => a.badgeId));
     $app.innerHTML = `
+      ${newStars ? `<div class="celebrate">🎉 Amma approved! <b>+${newStars} ⭐</b></div>` : ""}
       <div class="hero" style="background:${c.colour}">
         <div class="topbar"><div class="hello">Hi ${esc(c.name)}!</div><button class="btn grey" id="lock">🔒 Lock</button></div>
         <div class="bigavatar">${c.avatar}</div>
@@ -325,6 +355,7 @@
       <div class="box">
         <div class="row"><b>✅ Today's tasks</b><span>${doneToday} of ${tasks.length}</span></div>
         ${bar(tasks.length ? doneToday / tasks.length * 100 : 0, "linear-gradient(90deg,#8ce99a,#38d9a9)")}
+        ${waitingToday ? `<div class="small">⏳ ${waitingToday} waiting for Amma's OK</div>` : ""}
       </div>
 
       <div class="box">
@@ -338,16 +369,22 @@
       <h2>🏅 My badges</h2>
       <div class="shelf">${db.badges.map(b => `<div class="badge ${earned.has(b.id) ? "earned" : ""}"><div class="bicon">${b.icon}</div><div>${esc(b.name)}</div></div>`).join("")}</div>
 
-      <details open><summary>📋 My daily tasks (${tasks.length})</summary>
-        <ol>${tasks.map(a => `<li>${esc(a.name)} – ${a.stars} ⭐</li>`).join("")}</ol>
-        <p class="small">Ticking tasks done comes in Stage 6.</p></details>
+      <h2>📋 My tasks today</h2>
+      <ul class="tasks">${tasks.map(a => taskRow(a, false)).join("")}</ul>
       <details><summary>💖 Good deeds (${deeds.length})</summary>
-        <ol>${deeds.map(a => `<li>${esc(a.name)} – ${a.stars} ⭐</li>`).join("")}</ol></details>
+        <p class="small">Did something kind? Tell Amma!</p>
+        <ul class="tasks">${deeds.map(a => taskRow(a, true)).join("")}</ul></details>
       <details><summary>🛍️ Reward shop (${db.rewards.filter(r => r.available).length})</summary>
         <ol>${db.rewards.filter(r => r.available).map(r => `<li class="${r.cost <= bal ? "ok" : ""}">${esc(r.name)} – ${r.cost} ⭐${r.cost <= bal ? " ✔" : ""}</li>`).join("")}</ol>
         <p class="small">Asking for a reward comes in Stage 8.</p></details>`;
     document.getElementById("lock").onclick = lock;
+    $app.querySelectorAll("[data-do]").forEach(b => b.onclick = () => {
+      const res = Flow.submit(db, childId, b.dataset.do);
+      if (res.ok) save();
+      const y = window.scrollY; showChild(childId); window.scrollTo(0, y);
+    });
     countUp(document.getElementById("bal"), bal);
+    if (newStars) starRain();
   }
 
   // ---------- Change the boys' animal and colour (parent only) ----------
@@ -375,11 +412,15 @@
   }
 
   // ---------- Parent area ----------
-  function showParent() {
+  function showParent(message) {
     $app.innerHTML = `
       <div class="topbar"><h2>Parent area 👩</h2><button class="btn grey" id="lock">🔒 Lock</button></div>
+      ${message ? `<p class="msg ok">${esc(message)}</p>` : ""}
+      <div id="approvals"></div>
       <div id="family"></div>
-      <p class="center"><button class="btn" id="pins">🔑 Change PINs</button> <button class="btn" id="look">🎨 Animals and colours</button></p>
+      <p class="center"><button class="btn" id="give">💖 Give a good deed</button></p>
+      <p class="center"><button class="btn" id="edit">✏️ Edit tasks</button> <button class="btn" id="pins">🔑 Change PINs</button></p>
+      <p class="center"><button class="btn" id="look">🎨 Animals and colours</button></p>
       <h2>🔍 Check my data</h2>
       <div class="box"><table id="counts"></table></div>
       <div id="lists"></div>
@@ -390,6 +431,9 @@
     document.getElementById("lock").onclick = lock;
     document.getElementById("pins").onclick = () => go("changePins");
     document.getElementById("look").onclick = () => go("look");
+    document.getElementById("give").onclick = () => go("give");
+    document.getElementById("edit").onclick = () => go("editTasks");
+    renderApprovals();
     document.getElementById("runTests").onclick = runSafetyTests;
 
     document.getElementById("family").innerHTML = db.children.map(c => `
@@ -398,8 +442,8 @@
           <div>${c.kind === "baby" ? "Happy moments 💛" : "⭐ " + DB.balance(db, c.id) + " stars · " + DB.tasksFor(db, c.id).filter(a => a.type === "daily").length + " daily tasks"}</div>
         </div></div>`).join("");
 
-    const expected = { children:3, users:3, activities:34, assignedActivities:46, rewards:11, badges:6,
-      weeklySchedules:7, monthlyChallenges:4, familyStarBank:1, parentSettings:1 };
+    // Lists that should never change size get a tick. The others just show how many there are.
+    const expected = { children:3, users:3, badges:6, weeklySchedules:7, monthlyChallenges:4, familyStarBank:1, parentSettings:1 };
     const labels = { users:"Logins", children:"Family members", activities:"Tasks and good deeds",
       assignedActivities:"Task-to-child links", taskSubmissions:"Task submissions", starTransactions:"Star history",
       rewards:"Rewards", rewardRequests:"Reward requests", badges:"Badges", childAchievements:"Badges earned",
@@ -408,7 +452,8 @@
       parentSettings:"Parent settings" };
     const pinsOk = db.users.every(u => u.pinHash);
     document.getElementById("counts").innerHTML = Object.keys(DB.schema).map(t => {
-      const n = db[t].length, want = expected[t] ?? 0;
+      const n = db[t].length, want = expected[t];
+      if (want === undefined) return `<tr><td>${labels[t]}</td><td class="n">${n}</td></tr>`;
       return `<tr><td>${labels[t]}</td><td class="n ${n === want ? "ok" : "bad"}">${n} ${n === want ? "✅" : "❗ expected " + want}</td></tr>`;
     }).join("") + `<tr><td>PINs set (scrambled)</td><td class="n ${pinsOk ? "ok" : "bad"}">${pinsOk ? "3 ✅" : "❗"}</td></tr>`;
 
@@ -424,6 +469,99 @@
     ];
     document.getElementById("lists").innerHTML = sections.map(([title, tag, items]) =>
       `<details><summary>${title} (${items.length})</summary><${tag}>${items.map(x => `<li>${x}</li>`).join("")}</${tag}></details>`).join("");
+  }
+
+  // ---------- Approvals (parent area) ----------
+  function renderApprovals() {
+    const list = Flow.pending(db).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const el = document.getElementById("approvals");
+    if (!list.length) { el.innerHTML = `<div class="box center">✨ Nothing waiting for approval.</div>`; return; }
+    el.innerHTML = `<h2>🔔 Waiting for approval (${list.length})</h2>` + list.map(s => {
+      const c = db.children.find(x => x.id === s.childId), a = db.activities.find(x => x.id === s.activityId);
+      const when = s.date === today() ? "today" : s.date;
+      return `<div class="box appr"><div class="row"><div class="avatar sm" style="background:${c.colour}">${c.avatar}</div>
+        <div class="info"><b>${esc(c.name)}</b>: ${esc(a.name)}<div class="small">${a.stars} ⭐ · ${a.type === "good_deed" ? "good deed" : "task"} · ${when}</div></div></div>
+        <div class="row btns"><button class="btn" data-ok="${s.id}">✅ Approve</button><button class="btn grey" data-no="${s.id}">↩️ Not yet</button></div></div>`;
+    }).join("") + (list.length > 1 ? `<p class="center"><button class="btn" id="okall">✅ Approve all ${list.length}</button></p>` : "");
+    const after = msg => { save(); showParent(msg); };
+    el.querySelectorAll("[data-ok]").forEach(b => b.onclick = () => { const r = Flow.approve(db, b.dataset.ok); after(r.ok ? `Approved: +${r.row.amount} ⭐ for ${db.children.find(c => c.id === r.row.childId).name}` : r.error); });
+    el.querySelectorAll("[data-no]").forEach(b => b.onclick = () => { Flow.returnIt(db, b.dataset.no); after("Sent back. No stars were taken."); });
+    const all = document.getElementById("okall");
+    if (all) all.onclick = () => { let n = 0; list.forEach(s => { if (Flow.approve(db, s.id).ok) n++; }); after(`Approved ${n} ✅`); };
+  }
+
+  // ---------- Give a good deed directly (parent only) ----------
+  function showGive(message) {
+    const boys = db.children.filter(c => c.kind === "child");
+    let who = boys[0].id;
+    const draw = msg => {
+      const deeds = DB.tasksFor(db, who).filter(a => a.type === "good_deed");
+      $app.innerHTML = `
+        <div class="topbar"><h2>💖 Give a good deed</h2><button class="btn grey" id="back">Back</button></div>
+        ${msg ? `<p class="msg ok">${esc(msg)}</p>` : ""}
+        <div class="picks">${boys.map(c => `<button class="btn ${c.id === who ? "" : "grey"}" data-who="${c.id}">${c.avatar} ${esc(c.name)}</button>`).join(" ")}</div>
+        <ul class="tasks">${deeds.map(a => { const st = Flow.todayFor(db, who, a.id); return `<li class="task"><div><b>${esc(a.name)}</b><div class="small">${a.stars} ⭐</div></div>
+          ${st && st.status === "approved" ? `<span class="pill done">✅ Given today</span>` : `<button class="btn small-btn" data-give="${a.id}">Give ${a.stars} ⭐</button>`}</li>`; }).join("")}</ul>`;
+      document.getElementById("back").onclick = () => go("parent");
+      $app.querySelectorAll("[data-who]").forEach(b => b.onclick = () => { who = b.dataset.who; draw(); });
+      $app.querySelectorAll("[data-give]").forEach(b => b.onclick = () => {
+        const r = Flow.give(db, who, b.dataset.give); save();
+        const c = db.children.find(x => x.id === who);
+        draw(r.ok ? `+${r.row.amount} ⭐ given to ${c.name} 🎉` : r.error);
+      });
+    };
+    draw(message);
+  }
+
+  // ---------- Edit tasks (parent only) ----------
+  function showEditTasks(message) {
+    const groups = [["laksshan", "daily", "🦁 Laksshan's tasks"], ["rihan", "daily", "🐼 Rihan's tasks"], [null, "good_deed", "💖 Good deeds (both)"]];
+    let g = 0;
+    const draw = msg => {
+      const [childId, type, title] = groups[g];
+      const ids = new Set(db.assignedActivities.filter(x => !childId || x.childId === childId).map(x => x.activityId));
+      const items = db.activities.filter(a => a.type === type && ids.has(a.id));
+      $app.innerHTML = `
+        <div class="topbar"><h2>✏️ Edit tasks</h2><button class="btn grey" id="back">Back</button></div>
+        <div class="picks">${groups.map((x, i) => `<button class="btn ${i === g ? "" : "grey"}" data-g="${i}">${x[2]}</button>`).join(" ")}</div>
+        ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
+        <p class="small">Change a name or star value, then tap 💾. Switching a task off hides it but keeps the stars already earned.</p>
+        ${items.map(a => `<div class="box edit ${a.active === false ? "off" : ""}">
+          <input class="tname" data-id="${a.id}" value="${esc(a.name)}" aria-label="Task name">
+          <div class="row"><label>⭐ <input class="tstars" type="number" inputmode="numeric" min="1" max="100" data-id="${a.id}" value="${a.stars}"></label>
+          <label><input type="checkbox" class="tact" data-id="${a.id}" ${a.active === false ? "" : "checked"}> On</label>
+          <button class="btn small-btn" data-save="${a.id}">💾</button></div></div>`).join("")}
+        <div class="box edit new"><b>➕ Add a new ${type === "daily" ? "task" : "good deed"}</b>
+          <input class="tname" id="newName" placeholder="Name, e.g. Water the plants">
+          <div class="row"><label>⭐ <input class="tstars" id="newStars" type="number" inputmode="numeric" min="1" max="100" value="2"></label>
+          <button class="btn small-btn" id="add">Add</button></div></div>`;
+      document.getElementById("back").onclick = () => go("parent");
+      $app.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { g = +b.dataset.g; draw(); });
+      const val = (cls, id) => $app.querySelector(`.${cls}[data-id="${id}"]`);
+      $app.querySelectorAll("[data-save]").forEach(b => b.onclick = () => {
+        const id = b.dataset.save;
+        const r = Flow.editTask(db, id, { name: val("tname", id).value, stars: Number(val("tstars", id).value), active: val("tact", id).checked });
+        if (r.ok) save();
+        draw(r.ok ? { ok: true, text: `Saved: ${r.row.name} ✅` } : { ok: false, text: r.error });
+      });
+      document.getElementById("add").onclick = () => {
+        const r = Flow.addTask(db, { name: document.getElementById("newName").value, stars: Number(document.getElementById("newStars").value),
+          type, childIds: childId ? [childId] : db.children.filter(c => c.kind === "child").map(c => c.id) });
+        if (r.ok) save();
+        draw(r.ok ? { ok: true, text: `Added: ${r.row.name} ✅` } : { ok: false, text: r.error });
+      };
+    };
+    draw(message ? { ok: true, text: message } : null);
+  }
+
+  // A shower of stars for celebrations.
+  function starRain() {
+    for (let i = 0; i < 24; i++) {
+      const s = document.createElement("div");
+      s.className = "rain"; s.textContent = ["⭐", "🌟", "✨"][i % 3];
+      s.style.left = Math.random() * 100 + "vw"; s.style.animationDelay = Math.random() * 0.8 + "s";
+      document.body.appendChild(s); setTimeout(() => s.remove(), 2800);
+    }
   }
 
   // ---------- Change PINs (parent only) ----------
@@ -489,6 +627,27 @@
     check("Rihan can't change animals and colours", !Auth.canOpen(rihan, "look"));
     check("Rihan's page lists only Rihan's 11 tasks", DB.tasksFor(p, "rihan").filter(a => a.type === "daily").length === 11 &&
       DB.tasksFor(p, "rihan").every(a => !a.id.startsWith("task-laksshan")));
+    // Stage 6: tasks and approvals
+    const t1 = Flow.submit(p, "rihan", "task-rihan-4");                    // Complete homework, 3 stars
+    check("Rihan taps 'I did it!' and it waits for Amma", t1.ok && t1.row.status === "pending" && DB.balance(p, "rihan") === 0);
+    check("Tapping the same task twice today is blocked", !Flow.submit(p, "rihan", "task-rihan-4").ok);
+    check("Rihan can't tick off Laksshan's task", !Flow.submit(p, "rihan", "task-laksshan-4").ok);
+    check("Amma approves: exactly 3 stars are added", Flow.approve(p, t1.row.id).ok && DB.balance(p, "rihan") === 3);
+    check("Approving the same task again adds nothing", !Flow.approve(p, t1.row.id).ok && DB.balance(p, "rihan") === 3);
+    check("A star entry is saved in the history", p.starTransactions.filter(t => t.submissionId === t1.row.id).length === 1);
+    const t2 = Flow.submit(p, "rihan", "task-rihan-1");
+    Flow.returnIt(p, t2.row.id);
+    check("'Not yet' takes no stars away", DB.balance(p, "rihan") === 3);
+    check("After 'Not yet' he can try again", Flow.submit(p, "rihan", "task-rihan-1").ok);
+    const fake = Flow.submit(p, "laksshan", "task-laksshan-2").row; fake.status = "approved";
+    check("Changing a task's star value on the way is blocked",
+      !DB.add(p, "starTransactions", { childId:"laksshan", amount:50, kind:"task", submissionId:fake.id, createdAt:now }).ok);
+    check("Amma can give a good deed directly", Flow.give(p, "laksshan", "deed-1").ok && Flow.todayFor(p, "laksshan", "deed-1").status === "approved");
+    check("A new day gives a fresh task list", !Flow.todayFor(p, "rihan", "task-rihan-4", "2099-01-01") && Flow.submit(p, "rihan", "task-rihan-4", "2099-01-01").ok);
+    Flow.editTask(p, "task-rihan-2", { name: "Brush teeth", stars: 1, active: false });
+    check("A switched-off task disappears from his list", DB.tasksFor(p, "rihan").filter(a => a.type === "daily").length === 10);
+    check("A task with 0 stars or no name can't be saved", !!Flow.checkTask("", 2) && !!Flow.checkTask("Test", 0));
+    check("Rihan can't open Give a good deed or Edit tasks", !Auth.canOpen(rihan, "give") && !Auth.canOpen(rihan, "editTasks"));
     const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
     check("The recovery code works, and a wrong code doesn't",
       (await Auth.checkRecovery(p, code.toLowerCase())) && !(await Auth.checkRecovery(p, "AAAA-BBBB")));
