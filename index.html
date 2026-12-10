@@ -9,21 +9,23 @@
 <link rel="icon" href="icon-192.png">
 <style>
   :root { --pink:#ffd6e8; --gold:#ffc828; --ink:#4a3b5c; }
-  * { box-sizing:border-box; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; font-family:"Comic Sans MS","Baloo 2","Trebuchet MS",sans-serif; color:var(--ink);
          background:linear-gradient(180deg,#ffd6e8 0%,#e3d9ff 55%,#d4f1ff 100%); min-height:100vh; }
-  header { text-align:center; padding:28px 16px 8px; }
-  header img { width:92px; height:92px; border-radius:24px; box-shadow:0 6px 16px #0002; }
-  h1 { margin:10px 0 2px; font-size:1.6rem; }
+  header { text-align:center; padding:24px 16px 4px; }
+  header img { width:80px; height:80px; border-radius:22px; box-shadow:0 6px 16px #0002; }
+  h1 { margin:8px 0 2px; font-size:1.5rem; }
   h2 { font-size:1.2rem; margin:22px 4px 6px; }
   .sub { margin:0; opacity:.75; }
   main { max-width:480px; margin:0 auto; padding:16px; }
   .card { background:#fff; border-radius:24px; padding:16px 18px; margin:14px 0;
           box-shadow:0 6px 18px #0001; display:flex; align-items:center; gap:14px; }
+  button.card { width:100%; border:none; font:inherit; color:inherit; text-align:left; cursor:pointer; }
+  button.card:active { transform:scale(.98); }
   .avatar { font-size:2.6rem; width:64px; height:64px; border-radius:50%; display:grid; place-items:center; flex:none; }
   .info { flex:1; }
   .name { font-size:1.25rem; font-weight:bold; }
-  .box { background:#fff; border-radius:22px; padding:12px 16px; margin:12px 0; box-shadow:0 6px 18px #0001; }
+  .box { background:#fff; border-radius:22px; padding:14px 16px; margin:12px 0; box-shadow:0 6px 18px #0001; }
   table { width:100%; border-collapse:collapse; font-size:.95rem; }
   td { padding:5px 2px; border-bottom:1px dashed #eadff5; }
   td.n { text-align:right; font-weight:bold; white-space:nowrap; }
@@ -31,12 +33,29 @@
   summary { font-weight:bold; cursor:pointer; }
   details ol, details ul { margin:8px 0 4px; padding-left:22px; }
   details li { margin:3px 0; }
-  button { font:inherit; border:none; border-radius:999px; padding:10px 18px; font-weight:bold;
-           background:var(--gold); color:#5a3d00; box-shadow:0 4px 0 #e0a400; cursor:pointer; }
-  button:active { transform:translateY(3px); box-shadow:0 1px 0 #e0a400; }
+  .btn { font:inherit; border:none; border-radius:999px; padding:10px 18px; font-weight:bold;
+         background:var(--gold); color:#5a3d00; box-shadow:0 4px 0 #e0a400; cursor:pointer; }
+  .btn:active { transform:translateY(3px); box-shadow:0 1px 0 #e0a400; }
+  .btn.grey { background:#eee; color:#555; box-shadow:0 4px 0 #ccc; }
+  .link { background:none; border:none; font:inherit; color:#7a4fb5; text-decoration:underline; cursor:pointer; padding:8px; }
   .center { text-align:center; }
   .ok { color:#2b8a3e; } .bad { color:#c92a2a; }
   .note { background:#fff8; border-radius:18px; padding:12px 16px; font-size:.95rem; }
+  .topbar { display:flex; justify-content:space-between; align-items:center; }
+  /* PIN pad */
+  .dots { display:flex; justify-content:center; gap:14px; margin:18px 0 8px; }
+  .dot { width:18px; height:18px; border-radius:50%; border:3px solid #b9a3d6; }
+  .dot.on { background:var(--gold); border-color:#e0a400; }
+  .pad { display:grid; grid-template-columns:repeat(3,76px); gap:14px; justify-content:center; margin-top:14px; }
+  .key { width:76px; height:76px; border-radius:50%; border:none; background:#fff; font:inherit; font-size:1.7rem;
+         font-weight:bold; color:var(--ink); box-shadow:0 5px 0 #d9c8ef; cursor:pointer; }
+  .key:active { transform:translateY(4px); box-shadow:0 1px 0 #d9c8ef; }
+  .key.blank { visibility:hidden; }
+  .msg { min-height:1.4em; text-align:center; font-weight:bold; }
+  .shake { animation:shake .4s; }
+  @keyframes shake { 20%,60% { transform:translateX(-10px); } 40%,80% { transform:translateX(10px); } }
+  .code { font-size:2rem; letter-spacing:4px; text-align:center; background:#fff3c4; border-radius:16px; padding:14px; margin:12px 0; font-family:monospace; }
+  input.codein { font:inherit; font-size:1.4rem; text-align:center; width:100%; padding:12px; border-radius:14px; border:2px solid #d9c8ef; text-transform:uppercase; }
   footer { text-align:center; font-size:.8rem; opacity:.6; padding:20px; }
 </style>
 </head>
@@ -44,75 +63,291 @@
 <header>
   <img src="icon-192.png" alt="">
   <h1>Han Brothers ⭐</h1>
-  <p class="sub">Stars &amp; Rewards · Stage 3 test</p>
+  <p class="sub">Stars &amp; Rewards · Stage 4 test</p>
 </header>
-<main>
-  <div id="family"></div>
-
-  <h2>🔍 Check my data</h2>
-  <div class="box"><table id="counts"></table></div>
-  <div id="lists"></div>
-
-  <h2>🛡️ Safety tests</h2>
-  <div class="note">These try to break the rules on a practice copy. Your real data is not changed.</div>
-  <p class="center"><button onclick="runSafetyTests()">Run safety tests</button></p>
-  <div class="box" id="tests" hidden></div>
-</main>
+<main id="app"></main>
 <footer>Your data stays on this phone only. · Data version <span id="ver"></span></footer>
 
 <script src="db.js"></script>
 <script>
-  localStorage.removeItem("han-stars-test");          // tidy away the Stage 2 test stars
-  const db = DB.load();
+  localStorage.removeItem("han-stars-test");
+  let db = DB.load();
+  const save = () => DB.save(db);
+  const $app = document.getElementById("app");
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+  const settings = () => db.parentSettings[0];
+  const userById = id => db.users.find(u => u.id === id);
+  const childOf = u => db.children.find(c => c.id === u.childId);
+  const currentUser = () => { const s = Session.get(); return s ? userById(s.userId) : null; };
   document.getElementById("ver").textContent = db.version;
 
-  // Family cards
-  document.getElementById("family").innerHTML = db.children.map(c => `
-    <div class="card">
-      <div class="avatar" style="background:${c.colour}">${c.avatar}</div>
-      <div class="info"><div class="name">${esc(c.name)}</div>
-        <div>${c.kind === "baby" ? "Happy moments 💛" : "⭐ " + DB.balance(db, c.id) + " stars · " + DB.tasksFor(db, c.id).filter(a => a.type === "daily").length + " daily tasks"}</div>
-      </div>
-    </div>`).join("");
+  // ---------- Page switcher, with the lock check ----------
+  function go(page, arg) {
+    Session.touch();
+    if (!settings().pinsReady) return showSetup();
+    const me = currentUser();
+    if (page !== "who" && page !== "pin" && page !== "forgot" && !Auth.canOpen(me, page, arg)) return showWho();
+    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins }[page])(arg);
+    window.scrollTo(0, 0);
+  }
+  function lock() { Session.end(); go("who"); }
 
-  // Counts, with what we expect to see
-  const expected = { children:3, users:3, activities:34, assignedActivities:46, rewards:11, badges:6,
-    weeklySchedules:7, monthlyChallenges:4, familyStarBank:1, parentSettings:1 };
-  const labels = { users:"Logins", children:"Family members", activities:"Tasks and good deeds",
-    assignedActivities:"Task-to-child links", taskSubmissions:"Task submissions", starTransactions:"Star history",
-    rewards:"Rewards", rewardRequests:"Reward requests", badges:"Badges", childAchievements:"Badges earned",
-    weeklySchedules:"Weekly themes", monthlyChallenges:"Monthly themes", teamChallenges:"Brother Bond challenges",
-    teamContributions:"Treasure Bank deposits", familyStarBank:"Family Treasure Bank", notifications:"Notifications",
-    parentSettings:"Parent settings" };
-  document.getElementById("counts").innerHTML = Object.keys(DB.schema).map(t => {
-    const n = db[t].length, want = expected[t] ?? 0;
-    return `<tr><td>${labels[t]}</td><td class="n ${n === want ? "ok" : "bad"}">${n} ${n === want ? "✅" : "❗ expected " + want}</td></tr>`;
-  }).join("");
+  // ---------- PIN pad (used by setup, login and changing PINs) ----------
+  function pinPad({ title, length, onDone, extra = "" }) {
+    let typed = "";
+    $app.innerHTML = `
+      <div class="box center"><div class="name">${title}</div>
+        <div class="dots" id="dots">${"<span class='dot'></span>".repeat(length)}</div>
+        <div class="msg" id="msg"></div>
+        <div class="pad">${[1,2,3,4,5,6,7,8,9].map(n => `<button class="key" data-k="${n}">${n}</button>`).join("")}
+          <button class="key blank"></button><button class="key" data-k="0">0</button><button class="key" data-k="del">⌫</button></div>
+        ${extra}
+      </div>`;
+    const dots = () => document.querySelectorAll(".dot").forEach((d, i) => d.classList.toggle("on", i < typed.length));
+    const api = {
+      msg(text, bad = true) { const m = document.getElementById("msg"); m.textContent = text; m.className = "msg " + (bad ? "bad" : "ok"); },
+      shake() { const el = document.getElementById("dots"); el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); },
+      clear() { typed = ""; dots(); },
+      busy: false,
+    };
+    $app.querySelectorAll(".key[data-k]").forEach(b => b.onclick = async () => {
+      if (api.busy) return;
+      const k = b.dataset.k;
+      if (k === "del") typed = typed.slice(0, -1); else if (typed.length < length) typed += k;
+      dots();
+      if (typed.length === length) { api.busy = true; const pin = typed; await onDone(pin, api); api.busy = false; }
+    });
+    return api;
+  }
 
-  // Lists you can open
-  const daily = id => DB.tasksFor(db, id).filter(a => a.type === "daily");
-  const li = arr => arr.map(x => `<li>${x}</li>`).join("");
-  const sections = [
-    ["🦁 Laksshan's daily tasks", "ol", daily("laksshan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
-    ["🐼 Rihan's daily tasks", "ol", daily("rihan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
-    ["💖 Good deeds (both boys)", "ol", db.activities.filter(a => a.type === "good_deed").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
-    ["🎁 Reward shop", "ol", db.rewards.map(r => `${esc(r.name)} – ${r.cost} ⭐`)],
-    ["📅 Weekly themes", "ul", db.weeklySchedules.map(w => `<b>${w.day}</b>: ${esc(w.theme)}`)],
-    ["🗓️ Monthly themes", "ul", db.monthlyChallenges.map(m => `<b>Week ${m.week}</b>: ${esc(m.theme)}`)],
-    ["🏅 Badges", "ul", db.badges.map(b => `${b.icon} ${esc(b.name)}`)],
-  ];
-  document.getElementById("lists").innerHTML = sections.map(([title, tag, items]) =>
-    `<details><summary>${title} (${items.length})</summary><${tag}>${li(items)}</${tag}></details>`).join("");
+  // ---------- First-time setup ----------
+  function showSetup() {
+    const steps = [
+      { userId: "parent",     title: "Choose YOUR parent PIN (6 numbers)" },
+      { userId: "u-laksshan", title: "Choose Laksshan's PIN (4 numbers) 🦁" },
+      { userId: "u-rihan",    title: "Choose Rihan's PIN (4 numbers) 🐼" },
+    ];
+    let i = 0, first = null;
+    const chosen = {};
+    $app.innerHTML = "";
+    function ask() {
+      const step = steps[i], len = Auth.pinLength(userById(step.userId));
+      pinPad({
+        title: first === null ? step.title : "Type it again to check",
+        length: len,
+        extra: `<p class="note">Welcome! Let's set up the PINs. Step ${i + 1} of 3.</p>`,
+        onDone: async (pin, pad) => {
+          if (first === null) {
+            const problem = Auth.pinProblem(pin, len);
+            if (problem) { pad.shake(); pad.msg(problem); pad.clear(); return; }
+            if (step.userId === "u-rihan" && pin === chosen["u-laksshan"]) {
+              pad.shake(); pad.msg("Rihan's PIN must be different from Laksshan's."); pad.clear(); return; }
+            first = pin; ask(); return;
+          }
+          if (pin !== first) { first = null; ask(); setTimeout(() => document.getElementById("msg") && (document.getElementById("msg").textContent = "They didn't match. Let's try again."), 0); return; }
+          chosen[step.userId] = pin; first = null; i++;
+          if (i < steps.length) return ask();
+          for (const id in chosen) await Auth.setPin(db, id, chosen[id]);
+          showRecovery(true);
+        },
+      });
+    }
+    ask();
+  }
 
-  // Safety tests: each one tries something the rules should allow or block.
-  function runSafetyTests() {
+  // Shows a new recovery code once. firstTime finishes the setup.
+  async function showRecovery(firstTime) {
+    const code = Auth.newRecoveryCode();
+    await Auth.setRecovery(db, code);
+    if (firstTime) settings().pinsReady = true;
+    save();
+    $app.innerHTML = `
+      <div class="box center">
+        <div class="name">🔑 Your recovery code</div>
+        <p>If you ever forget your parent PIN, this code lets you set a new one.</p>
+        <div class="code">${code}</div>
+        <p><b>Write it down on paper now</b> and keep it somewhere safe. The app will not show it again.</p>
+        <button class="btn" id="done">I've written it down</button>
+      </div>`;
+    document.getElementById("done").onclick = () => { if (firstTime) Session.end(); go(firstTime ? "who" : "parent"); };
+  }
+
+  // ---------- Who's using the app? ----------
+  function showWho() {
+    const people = [
+      { id: "parent", avatar: "👩", colour: "#ffe3ef", name: "Parent", sub: "Approvals and settings" },
+      ...db.users.filter(u => u.role === "child").map(u => { const c = childOf(u); return { id: u.id, avatar: c.avatar, colour: c.colour, name: c.name, sub: "My stars" }; }),
+    ];
+    $app.innerHTML = `<h2 class="center">Who's using the app?</h2>` + people.map(p => `
+      <button class="card" data-u="${p.id}">
+        <div class="avatar" style="background:${p.colour}">${p.avatar}</div>
+        <div class="info"><div class="name">${esc(p.name)}</div><div>${p.sub}</div></div><div>🔒</div>
+      </button>`).join("");
+    $app.querySelectorAll("[data-u]").forEach(b => b.onclick = () => go("pin", b.dataset.u));
+  }
+
+  // ---------- Enter PIN ----------
+  function showPin(userId) {
+    const u = userById(userId);
+    const label = u.role === "parent" ? "Parent" : childOf(u).name;
+    let timer;
+    const pad = pinPad({
+      title: `Hi ${esc(label)}! Type your PIN`,
+      length: Auth.pinLength(u),
+      extra: `<p>${u.role === "parent" ? `<button class="link" id="forgot">Forgot PIN?</button>` : ""}<button class="link" id="back">Back</button></p>`,
+      onDone: async (pin, pad) => {
+        const res = await Auth.checkPin(db, userId, pin);
+        save();
+        if (res.ok) { Session.start(userId); return go(u.role === "parent" ? "parent" : "child", u.childId); }
+        pad.shake(); pad.clear(); pad.msg(res.error);
+        if (res.waitMs) countdown();
+      },
+    });
+    function countdown() {
+      clearInterval(timer);
+      timer = setInterval(() => {
+        const left = Math.ceil(((userById(userId).waitUntil || 0) - Date.now()) / 1000);
+        if (!document.getElementById("msg")) return clearInterval(timer);
+        if (left <= 0) { clearInterval(timer); pad.msg("You can try again now.", false); }
+        else pad.msg(`Too many tries. Please wait ${left} seconds.`);
+      }, 500);
+    }
+    if (u.waitUntil && Date.now() < u.waitUntil) countdown();
+    document.getElementById("back").onclick = () => { clearInterval(timer); go("who"); };
+    const f = document.getElementById("forgot"); if (f) f.onclick = () => { clearInterval(timer); go("forgot"); };
+  }
+
+  // ---------- Forgot parent PIN ----------
+  function showForgot() {
+    $app.innerHTML = `
+      <div class="box center">
+        <div class="name">🔑 Forgot your parent PIN?</div>
+        <p>Type the recovery code you wrote down.</p>
+        <input class="codein" id="code" placeholder="ABCD-EFGH" autocomplete="off">
+        <div class="msg" id="cmsg"></div>
+        <p><button class="btn" id="check">Check code</button> <button class="link" id="back">Back</button></p>
+      </div>`;
+    document.getElementById("back").onclick = () => go("who");
+    document.getElementById("check").onclick = async () => {
+      const ok = await Auth.checkRecovery(db, document.getElementById("code").value);
+      if (!ok) { const m = document.getElementById("cmsg"); m.textContent = "That code isn't right."; m.className = "msg bad"; return; }
+      newPinFor("parent", true);
+    };
+  }
+
+  // Asks for a new PIN twice, then saves it.
+  function newPinFor(userId, afterRecovery) {
+    const u = userById(userId), len = Auth.pinLength(u);
+    const label = u.role === "parent" ? "your new parent PIN" : `${childOf(u).name}'s new PIN`;
+    let first = null;
+    const ask = note => pinPad({
+      title: first === null ? `Choose ${label} (${len} numbers)` : "Type it again to check",
+      length: len,
+      extra: `<p><button class="link" id="back">Cancel</button></p>`,
+      onDone: async (pin, pad) => {
+        if (first === null) {
+          const problem = Auth.pinProblem(pin, len);
+          if (problem) { pad.shake(); pad.msg(problem); pad.clear(); return; }
+          first = pin; ask(); bindBack(); return;
+        }
+        if (pin !== first) { first = null; ask(); bindBack(); document.getElementById("msg").textContent = "They didn't match. Let's try again."; return; }
+        await Auth.setPin(db, userId, pin); save();
+        if (afterRecovery) { Session.start("parent"); return showRecovery(false); }
+        go("changePins", `${label.replace("your ", "Your ")} is saved ✅`);
+      },
+    });
+    const bindBack = () => document.getElementById("back").onclick = () => afterRecovery ? go("who") : go("changePins");
+    ask(); bindBack();
+  }
+
+  // ---------- Child's own page ----------
+  function showChild(childId) {
+    const c = db.children.find(x => x.id === childId);
+    const tasks = DB.tasksFor(db, childId).filter(a => a.type === "daily");
+    $app.innerHTML = `
+      <div class="topbar"><h2>Hi ${esc(c.name)}! ${c.avatar}</h2><button class="btn grey" id="lock">🔒 Lock</button></div>
+      <div class="card"><div class="avatar" style="background:${c.colour}">⭐</div>
+        <div class="info"><div class="name">${DB.balance(db, childId)} stars</div><div>My star balance</div></div></div>
+      <h2>📋 My tasks today</h2>
+      <div class="box"><ol>${tasks.map(a => `<li>${esc(a.name)} – ${a.stars} ⭐</li>`).join("")}</ol>
+        <p class="note">Ticking tasks done comes in Stage 6.</p></div>`;
+    document.getElementById("lock").onclick = lock;
+  }
+
+  // ---------- Parent area ----------
+  function showParent() {
+    $app.innerHTML = `
+      <div class="topbar"><h2>Parent area 👩</h2><button class="btn grey" id="lock">🔒 Lock</button></div>
+      <div id="family"></div>
+      <p class="center"><button class="btn" id="pins">🔑 Change PINs</button></p>
+      <h2>🔍 Check my data</h2>
+      <div class="box"><table id="counts"></table></div>
+      <div id="lists"></div>
+      <h2>🛡️ Safety tests</h2>
+      <div class="note">These try to break the rules on a practice copy. Your real data and PINs are not changed.</div>
+      <p class="center"><button class="btn" id="runTests">Run safety tests</button></p>
+      <div class="box" id="tests" hidden></div>`;
+    document.getElementById("lock").onclick = lock;
+    document.getElementById("pins").onclick = () => go("changePins");
+    document.getElementById("runTests").onclick = runSafetyTests;
+
+    document.getElementById("family").innerHTML = db.children.map(c => `
+      <div class="card"><div class="avatar" style="background:${c.colour}">${c.avatar}</div>
+        <div class="info"><div class="name">${esc(c.name)}</div>
+          <div>${c.kind === "baby" ? "Happy moments 💛" : "⭐ " + DB.balance(db, c.id) + " stars · " + DB.tasksFor(db, c.id).filter(a => a.type === "daily").length + " daily tasks"}</div>
+        </div></div>`).join("");
+
+    const expected = { children:3, users:3, activities:34, assignedActivities:46, rewards:11, badges:6,
+      weeklySchedules:7, monthlyChallenges:4, familyStarBank:1, parentSettings:1 };
+    const labels = { users:"Logins", children:"Family members", activities:"Tasks and good deeds",
+      assignedActivities:"Task-to-child links", taskSubmissions:"Task submissions", starTransactions:"Star history",
+      rewards:"Rewards", rewardRequests:"Reward requests", badges:"Badges", childAchievements:"Badges earned",
+      weeklySchedules:"Weekly themes", monthlyChallenges:"Monthly themes", teamChallenges:"Brother Bond challenges",
+      teamContributions:"Treasure Bank deposits", familyStarBank:"Family Treasure Bank", notifications:"Notifications",
+      parentSettings:"Parent settings" };
+    const pinsOk = db.users.every(u => u.pinHash);
+    document.getElementById("counts").innerHTML = Object.keys(DB.schema).map(t => {
+      const n = db[t].length, want = expected[t] ?? 0;
+      return `<tr><td>${labels[t]}</td><td class="n ${n === want ? "ok" : "bad"}">${n} ${n === want ? "✅" : "❗ expected " + want}</td></tr>`;
+    }).join("") + `<tr><td>PINs set (scrambled)</td><td class="n ${pinsOk ? "ok" : "bad"}">${pinsOk ? "3 ✅" : "❗"}</td></tr>`;
+
+    const daily = id => DB.tasksFor(db, id).filter(a => a.type === "daily");
+    const sections = [
+      ["🦁 Laksshan's daily tasks", "ol", daily("laksshan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
+      ["🐼 Rihan's daily tasks", "ol", daily("rihan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
+      ["💖 Good deeds (both boys)", "ol", db.activities.filter(a => a.type === "good_deed").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
+      ["🎁 Reward shop", "ol", db.rewards.map(r => `${esc(r.name)} – ${r.cost} ⭐`)],
+      ["📅 Weekly themes", "ul", db.weeklySchedules.map(w => `<b>${w.day}</b>: ${esc(w.theme)}`)],
+      ["🗓️ Monthly themes", "ul", db.monthlyChallenges.map(m => `<b>Week ${m.week}</b>: ${esc(m.theme)}`)],
+      ["🏅 Badges", "ul", db.badges.map(b => `${b.icon} ${esc(b.name)}`)],
+    ];
+    document.getElementById("lists").innerHTML = sections.map(([title, tag, items]) =>
+      `<details><summary>${title} (${items.length})</summary><${tag}>${items.map(x => `<li>${x}</li>`).join("")}</${tag}></details>`).join("");
+  }
+
+  // ---------- Change PINs (parent only) ----------
+  function showChangePins(message) {
+    const people = [["parent", "👩 My parent PIN"], ["u-laksshan", "🦁 Laksshan's PIN"], ["u-rihan", "🐼 Rihan's PIN"]];
+    $app.innerHTML = `
+      <div class="topbar"><h2>🔑 Change PINs</h2><button class="btn grey" id="back">Back</button></div>
+      ${message ? `<p class="msg ok">${esc(message)}</p>` : ""}
+      ${people.map(([id, label]) => `<button class="card" data-u="${id}"><div class="info"><div class="name">${label}</div><div>Tap to change</div></div><div>✏️</div></button>`).join("")}
+      <button class="card" id="newcode"><div class="info"><div class="name">🔑 New recovery code</div><div>Use this if you lost the paper</div></div><div>✏️</div></button>`;
+    document.getElementById("back").onclick = () => go("parent");
+    $app.querySelectorAll("[data-u]").forEach(b => b.onclick = () => newPinFor(b.dataset.u, false));
+    document.getElementById("newcode").onclick = () => showRecovery(false);
+  }
+
+  // ---------- Safety tests ----------
+  async function runSafetyTests() {
+    const btn = document.getElementById("runTests"); btn.disabled = true; btn.textContent = "Testing…";
     const p = DB.starter();                                  // practice copy, never saved
     const now = new Date().toISOString();
     const results = [];
-    const expect = (label, res, shouldWork) =>
-      results.push({ label, pass: res.ok === shouldWork, why: res.error || "" });
+    const expect = (label, res, shouldWork) => results.push({ label, pass: res.ok === shouldWork, why: res.error || "" });
+    const check = (label, pass, why = "") => results.push({ label, pass, why });
 
+    // Stage 3: data rules
     const sub = DB.add(p, "taskSubmissions", { childId:"laksshan", activityId:"task-laksshan-1", date:"2026-12-10", status:"pending" }).row;
     expect("Laksshan submits 'Make bed'", { ok: !!sub }, true);
     expect("Submitting 'Make bed' twice on the same day is blocked",
@@ -130,18 +365,46 @@
       DB.add(p, "starTransactions", { childId:"rihan", amount:-3, kind:"missed", createdAt:now }), false);
     expect("Stars for a child who doesn't exist are blocked",
       DB.add(p, "starTransactions", { childId:"nobody", amount:2, kind:"bonus", createdAt:now }), false);
-    expect("A task worth 0 stars is blocked",
-      DB.add(p, "activities", { name:"Test", stars:0, type:"daily" }), false);
-    const bal = DB.balance(p, "laksshan");
-    results.push({ label:"Laksshan's balance is now 2 stars", pass: bal === 2, why: "balance = " + bal });
+    expect("A task worth 0 stars is blocked", DB.add(p, "activities", { name:"Test", stars:0, type:"daily" }), false);
+    check("Laksshan's balance is now 2 stars", DB.balance(p, "laksshan") === 2);
+
+    // Stage 4: PINs and locks
+    await Auth.setPin(p, "parent", "482915");
+    await Auth.setPin(p, "u-rihan", "3816");
+    check("PINs are saved scrambled, not as typed", !JSON.stringify(p).includes("482915") && !JSON.stringify(p).includes("3816"));
+    check("The right parent PIN opens the parent area", (await Auth.checkPin(p, "parent", "482915")).ok);
+    check("A wrong PIN is refused", !(await Auth.checkPin(p, "parent", "111112")).ok);
+    check("Rihan's PIN can't open the parent area", !(await Auth.checkPin(p, "parent", "3816")).ok);
+    check("Easy PINs like 1111 or 1234 are refused", !!Auth.pinProblem("1111", 4) && !!Auth.pinProblem("1234", 4));
+    const t0 = Date.now(); let last;
+    for (let i = 0; i < 5; i++) last = await Auth.checkPin(p, "u-rihan", "9999", t0);
+    check("After 5 wrong tries, the app makes you wait", !!last.waitMs);
+    check("While waiting, even the right PIN is refused", !(await Auth.checkPin(p, "u-rihan", "3816", t0 + 1000)).ok);
+    check("After 1 minute, the right PIN works again", (await Auth.checkPin(p, "u-rihan", "3816", t0 + 61000)).ok);
+    const rihan = p.users.find(u => u.id === "u-rihan");
+    check("Rihan can open his own page", Auth.canOpen(rihan, "child", "rihan"));
+    check("Rihan can't open Laksshan's page", !Auth.canOpen(rihan, "child", "laksshan"));
+    check("Rihan can't open the parent area", !Auth.canOpen(rihan, "parent"));
+    const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
+    check("The recovery code works, and a wrong code doesn't",
+      (await Auth.checkRecovery(p, code.toLowerCase())) && !(await Auth.checkRecovery(p, "AAAA-BBBB")));
 
     const passed = results.filter(r => r.pass).length;
     const el = document.getElementById("tests");
     el.hidden = false;
     el.innerHTML = `<p><b>${passed} of ${results.length} tests passed ${passed === results.length ? "🎉" : "❗"}</b></p><ol>` +
       results.map(r => `<li class="${r.pass ? "ok" : "bad"}">${r.pass ? "✅" : "❌"} ${r.label}${r.pass ? "" : " – " + esc(r.why)}</li>`).join("") + "</ol>";
+    btn.disabled = false; btn.textContent = "Run safety tests";
   }
 
+  // ---------- Auto-lock after 5 minutes of no use ----------
+  ["click", "touchstart", "keydown"].forEach(ev => document.addEventListener(ev, () => Session.touch(), { passive: true }));
+  setInterval(() => { if (currentUser() === null && $app.querySelector("#lock")) go("who"); }, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && currentUser() === null && $app.querySelector("#lock")) go("who"); });
+
+  // Start: carry on if already unlocked, otherwise ask who's using it.
+  const me = currentUser();
+  if (settings().pinsReady && me) go(me.role === "parent" ? "parent" : "child", me.childId); else go("who");
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
 </body>

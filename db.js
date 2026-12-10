@@ -44,11 +44,11 @@ function makeStarterData() {
     { id: "rihan",    name: "Rihan",    age: 7, kind: "child", avatar: "🐼", colour: "#e5f4e4" },
     { id: "viyouhan", name: "Viyouhan", age: "4 months", kind: "baby", avatar: "🐣", colour: "#fff3c4" }
   );
-  // Who can log in (PINs are added in Stage 4)
+  // Who can log in (PINs are set on first use, Stage 4)
   d.users.push(
-    { id: "parent",     name: "Parent",   role: "parent", pin: null },
-    { id: "u-laksshan", name: "Laksshan", role: "child",  childId: "laksshan", pin: null },
-    { id: "u-rihan",    name: "Rihan",    role: "child",  childId: "rihan",    pin: null }
+    { id: "parent",     name: "Parent",   role: "parent" },
+    { id: "u-laksshan", name: "Laksshan", role: "child",  childId: "laksshan" },
+    { id: "u-rihan",    name: "Rihan",    role: "child",  childId: "rihan" }
   );
 
   const dailyTasks = {
@@ -163,4 +163,87 @@ const DB = {
   },
   starter: makeStarterData,
   schema: SCHEMA,
+};
+
+// =============================================================
+//  Stage 4: PINs and locks
+//  PINs are never saved as they are. They are scrambled ("hashed")
+//  with a random "salt" first, so nobody can read them back.
+// =============================================================
+const MAX_TRIES = 5;             // wrong PINs before the app waits
+const WAIT_MS = 60 * 1000;       // how long it waits (1 minute)
+const IDLE_MS = 5 * 60 * 1000;   // auto-lock after 5 minutes of no use
+
+const Auth = {
+  hex: buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join(""),
+  newSalt() { return this.hex(crypto.getRandomValues(new Uint8Array(16))); },
+  async hash(secret, salt) {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 100000 }, key, 256);
+    return this.hex(bits);
+  },
+  // Returns an error message, or null if the PIN is OK to use.
+  pinProblem(pin, length) {
+    if (!new RegExp(`^\\d{${length}}$`).test(pin)) return `The PIN must be exactly ${length} numbers.`;
+    if (/^(\d)\1+$/.test(pin)) return "Too easy to guess: all the numbers are the same.";
+    if ("01234567890".includes(pin) || "09876543210".includes(pin)) return "Too easy to guess: the numbers are in a row.";
+    return null;
+  },
+  pinLength: user => (user.role === "parent" ? 6 : 4),
+  async setPin(d, userId, pin) {
+    const u = d.users.find(x => x.id === userId);
+    const problem = this.pinProblem(pin, this.pinLength(u));
+    if (problem) return problem;
+    u.pinSalt = this.newSalt();
+    u.pinHash = await this.hash(pin, u.pinSalt);
+    delete u.pin;
+    u.failedTries = 0; u.waitUntil = 0;
+    return null;
+  },
+  // Checks a PIN. Returns { ok } or { ok:false, error, waitMs }.
+  async checkPin(d, userId, pin, now = Date.now()) {
+    const u = d.users.find(x => x.id === userId);
+    if (!u || !u.pinHash) return { ok: false, error: "No PIN set." };
+    if (u.waitUntil && now < u.waitUntil) return { ok: false, error: "Too many tries. Please wait.", waitMs: u.waitUntil - now };
+    if (await this.hash(pin, u.pinSalt) === u.pinHash) { u.failedTries = 0; u.waitUntil = 0; return { ok: true }; }
+    u.failedTries = (u.failedTries || 0) + 1;
+    if (u.failedTries >= MAX_TRIES) { u.failedTries = 0; u.waitUntil = now + WAIT_MS; return { ok: false, error: "Too many tries. Please wait 1 minute.", waitMs: WAIT_MS }; }
+    return { ok: false, error: `Wrong PIN. ${MAX_TRIES - u.failedTries} tries left.` };
+  },
+  newRecoveryCode() {
+    const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I/L, to avoid mix-ups
+    const r = crypto.getRandomValues(new Uint8Array(8));
+    const s = [...r].map(n => abc[n % abc.length]).join("");
+    return s.slice(0, 4) + "-" + s.slice(4);
+  },
+  cleanCode: c => c.toUpperCase().replace(/[^A-Z0-9]/g, ""),
+  async setRecovery(d, code) {
+    const st = d.parentSettings[0];
+    st.recoverySalt = this.newSalt();
+    st.recoveryHash = await this.hash(this.cleanCode(code), st.recoverySalt);
+  },
+  async checkRecovery(d, code) {
+    const st = d.parentSettings[0];
+    return !!st.recoveryHash && (await this.hash(this.cleanCode(code), st.recoverySalt)) === st.recoveryHash;
+  },
+  // Which pages each person may open. The parent may open everything.
+  canOpen(user, page, childId) {
+    if (!user) return page === "who";
+    if (user.role === "parent") return true;
+    return page === "child" && childId === user.childId;
+  },
+};
+
+// Who is using the app right now. Kept only until the app is closed.
+const Session = {
+  KEY: "han-stars-session",
+  get() {
+    const s = JSON.parse(sessionStorage.getItem(this.KEY) || "null");
+    if (s && Date.now() - s.lastActive > IDLE_MS) { this.end(); return null; }
+    return s;
+  },
+  start(userId) { sessionStorage.setItem(this.KEY, JSON.stringify({ userId, lastActive: Date.now() })); },
+  touch() { const s = this.get(); if (s) { s.lastActive = Date.now(); sessionStorage.setItem(this.KEY, JSON.stringify(s)); } },
+  end() { sessionStorage.removeItem(this.KEY); },
 };
