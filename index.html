@@ -112,6 +112,14 @@
   .daychip input:checked + span { background:#ffc828; color:#5a3d00; }
   .prow { display:flex; align-items:center; gap:8px; margin:6px 0; }
   .prow span { width:62px; font-weight:bold; font-size:.9rem; } .prow input { margin:0 !important; }
+  .mbox { display:block; width:100%; border:none; font:inherit; color:inherit; background:linear-gradient(135deg,#ffe3ef,#fff3c4); border-radius:24px; padding:16px; margin-bottom:12px; box-shadow:0 6px 18px #0002; cursor:pointer; animation:wiggle 1.6s ease-in-out infinite; }
+  .mbox .gift { font-size:2.6rem; display:block; }
+  @keyframes wiggle { 0%,100% { transform:rotate(0); } 10% { transform:rotate(-3deg); } 20% { transform:rotate(3deg); } 30% { transform:rotate(0); } }
+  .reveal { position:fixed; inset:0; background:#0006; display:grid; place-items:center; z-index:8; }
+  .rcard { background:#fff; border-radius:28px; padding:24px; text-align:center; width:min(86vw,340px); animation:pop .6s; }
+  .rbig { font-size:3rem; font-weight:bold; color:#c98a00; }
+  .pickb { border:none; font:inherit; color:inherit; cursor:pointer; filter:none; opacity:1; }
+  .pickb.earned { opacity:.6; }
   footer { text-align:center; font-size:.8rem; opacity:.6; padding:20px; }
 </style>
 </head>
@@ -119,7 +127,7 @@
 <header>
   <img src="icon-192.png" alt="">
   <h1>Han Brothers ⭐</h1>
-  <p class="sub">Stars &amp; Rewards · Stage 9 test</p>
+  <p class="sub">Stars &amp; Rewards · Stage 10 test</p>
 </header>
 <main id="app"></main>
 <footer>Your data stays on this phone only. · Data version <span id="ver"></span></footer>
@@ -143,7 +151,7 @@
     if (!settings().pinsReady) return showSetup();
     const me = currentUser();
     if (page !== "who" && page !== "pin" && page !== "forgot" && !Auth.canOpen(me, page, arg)) return showWho();
-    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks, history: showHistory, reset: showReset, editRewards: showEditRewards, planner: showPlanner, reports: showReports }[page])(arg);
+    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks, history: showHistory, reset: showReset, editRewards: showEditRewards, planner: showPlanner, reports: showReports, mystery: showMystery, bond: showBond, bank: showBank, badge: showBadge }[page])(arg);
     window.scrollTo(0, 0);
   }
   function lock() { Session.end(); go("who"); }
@@ -231,7 +239,7 @@
   // ---------- Who's using the app? ----------
   function showWho() {
     const people = [
-      { id: "parent", avatar: "👩", colour: "#ffe3ef", name: "Parent", sub: (Flow.pending(db).length + Shop.pending(db).length) ? `🔔 ${Flow.pending(db).length + Shop.pending(db).length} waiting for your OK` : "Approvals and settings" },
+      { id: "parent", avatar: "👩", colour: "#ffe3ef", name: "Parent", sub: waitingCount() ? `🔔 ${waitingCount()} waiting for your OK` : "Approvals and settings" },
       ...db.users.filter(u => u.role === "child").map(u => { const c = childOf(u); return { id: u.id, avatar: c.avatar, colour: c.colour, name: c.name, sub: "My stars" }; }),
     ];
     $app.innerHTML = `<h2 class="center">Who's using the app?</h2>` + people.map(p => `
@@ -339,7 +347,8 @@
   }
   function showChild(childId) {
     const c = db.children.find(x => x.id === childId);
-    const bal = DB.balance(db, childId);
+    const boxes = Mystery.unopened(db, childId);
+    const bal = DB.balance(db, childId) - boxes.reduce((n, t) => n + t.amount, 0);   // box stars show once unwrapped
     const tasks = Plan.tasksOn(db, childId);
     const isSunday = Plan.dayIndex(today()) === 6;
     const wkRep = Report.forChild(db, childId, Stars.weekStart(), addDays(Stars.weekStart(), 6));
@@ -350,7 +359,8 @@
     // Celebrate stars Amma approved since he last looked.
     const myTx = db.starTransactions.filter(t => t.childId === childId);
     const newTx = myTx.slice(c.seenTx || 0);
-    const newStars = newTx.reduce((n, t) => n + Math.max(0, t.amount), 0);
+    const newStars = newTx.filter(t => !(t.kind === "mystery" && !t.opened)).reduce((n, t) => n + Math.max(0, t.amount), 0);
+    const newBond = newTx.filter(t => t.kind === "bond").map(t => t.note.replace("Brother Bond: ", ""));
     const newRewards = newTx.filter(t => t.kind === "reward").map(t => t.note);
     if (newTx.length) { c.seenTx = myTx.length; save(); }
     const taskRow = (a, deed) => {
@@ -366,6 +376,8 @@
     const earned = new Set(db.childAchievements.filter(a => a.childId === childId).map(a => a.badgeId));
     $app.innerHTML = `
       ${newRewards.length ? `<div class="celebrate">🎁 Amma said YES to: <b>${newRewards.map(esc).join(", ")}</b>! Enjoy!</div>` : ""}
+      ${boxes.map(t => `<button class="mbox" data-box="${t.id}"><span class="gift">🎁</span><b>You have a Mystery Star Box from Amma!</b><br>Tap to open it</button>`).join("")}
+      ${newBond.length ? `<div class="celebrate">🤝 Brother Bond done: <b>${newBond.map(esc).join(", ")}</b>! Great teamwork!</div>` : ""}
       ${newStars ? `<div class="celebrate">🎉 Amma approved! <b>+${newStars} ⭐</b></div>` : ""}
       <div class="hero" style="background:${c.colour}">
         <div class="topbar"><div class="hello">Hi ${esc(c.name)}!</div><button class="btn grey" id="lock">🔒 Lock</button></div>
@@ -394,7 +406,20 @@
       </div>
 
       <h2>🏅 My badges</h2>
-      <div class="shelf">${db.badges.map(b => `<div class="badge ${earned.has(b.id) ? "earned" : ""}"><div class="bicon">${b.icon}</div><div>${esc(b.name)}</div></div>`).join("")}</div>
+      <div class="shelf">${db.badges.map(b => { const n = Badges.count(db, childId, b.id); return `<div class="badge ${earned.has(b.id) ? "earned" : ""}"><div class="bicon">${b.icon}</div><div>${esc(b.name)}${n > 1 ? ` ×${n}` : ""}</div></div>`; }).join("")}</div>
+
+      <h2>🤝 Brother Bond</h2>
+      ${Bond.active(db).map(ch => { const n = Bond.progress(db, ch.id), w = Bond.waiting(db, ch.id);
+        return `<div class="box"><div class="row"><b>${ch.icon || "🌟"} ${esc(ch.name)}</b><span>${n} / ${ch.goal}</span></div>
+          ${bar(n / ch.goal * 100, "linear-gradient(90deg,#74c0fc,#b197fc)")}
+          <div class="row"><span class="small">Both boys get +${ch.stars} ⭐</span>
+          ${w ? `<span class="pill wait">Waiting for Amma's OK ⏳</span>` : `<button class="btn small-btn" data-bond="${ch.id}">We did it together! 🤝</button>`}</div></div>`; }).join("") || `<p class="small center">No challenges right now.</p>`}
+
+      <h2>🏦 Family Treasure Bank</h2>
+      <div class="box"><div class="row"><b>🏺 ${esc(Bank.info(db).goalName)}</b><span>${Bank.total(db)} / ${Bank.info(db).goal} ⭐</span></div>
+        ${bar(Bank.total(db) / Bank.info(db).goal * 100, "linear-gradient(90deg,#ffd43b,#ff922b)")}
+        <div class="small">Put in some of your stars to help the whole family!</div>
+        <div class="row" style="justify-content:flex-start;gap:8px;margin-top:6px">${[1, 5, 10].map(n => `<button class="btn small-btn ${spend >= n ? "" : "grey"}" data-bank="${n}" ${spend >= n ? "" : "disabled"}>Put in ${n} ⭐</button>`).join("")}</div></div>
 
       <div class="box">
         <div class="row"><b>${isSunday ? "🌟 Weekly review" : "📈 My week"}</b><span>+${wkRep.earned} ⭐</span></div>
@@ -429,8 +454,21 @@
       if (res.ok) save();
       const y = window.scrollY; showChild(childId); window.scrollTo(0, y);
     });
+    const again = () => { const y = window.scrollY; showChild(childId); window.scrollTo(0, y); };
+    $app.querySelectorAll("[data-bond]").forEach(b => b.onclick = () => { if (Bond.log(db, b.dataset.bond, childId).ok) save(); again(); });
+    $app.querySelectorAll("[data-bank]").forEach(b => b.onclick = () => {
+      const r = Bank.deposit(db, childId, +b.dataset.bank);
+      if (r.ok) { save(); c.seenTx = db.starTransactions.filter(t => t.childId === childId).length; save(); again(); starRain(); }
+    });
+    $app.querySelectorAll("[data-box]").forEach(b => b.onclick = () => {
+      const t = Mystery.open(db, b.dataset.box); save();
+      $app.insertAdjacentHTML("afterbegin", `<div class="reveal" id="reveal"><div class="rcard"><div class="rbig">+${t.amount} ⭐</div>
+        <div>Surprise from Amma for:</div><b>${esc(t.note)}</b><p><button class="btn" id="yay">Yay! 🎉</button></p></div></div>`);
+      starRain();
+      document.getElementById("yay").onclick = () => { showChild(childId); window.scrollTo(0, 0); };
+    });
     countUp(document.getElementById("bal"), bal);
-    if (newStars || newRewards.length) starRain();
+    if (newStars || newRewards.length || newBond.length) starRain();
   }
 
   // ---------- Change the boys' animal and colour (parent only) ----------
@@ -467,6 +505,10 @@
       <p class="center"><button class="btn" id="give">💖 Give a good deed</button></p>
       <p class="center"><button class="btn" id="edit">✏️ Edit tasks</button> <button class="btn" id="erew">🎁 Edit rewards</button></p>
       <p class="center"><button class="btn" id="pins">🔑 Change PINs</button></p>
+      <h2>✨ Special features</h2>
+      <p class="center"><button class="btn" id="mystery">🎁 Mystery Star Box</button> <button class="btn" id="bondb">🤝 Brother Bond</button></p>
+      <p class="center"><button class="btn" id="bankb">🏦 Treasure Bank</button> <button class="btn" id="badgeb">🏅 Give a badge</button></p>
+      <h2>⚙️ Plans and settings</h2>
       <p class="center"><button class="btn" id="reports">📊 Reports</button> <button class="btn" id="planner">📅 Planner</button></p>
       <p class="center"><button class="btn" id="look">🎨 Animals and colours</button></p>
       <h2>🔍 Check my data</h2>
@@ -487,6 +529,10 @@
     document.getElementById("edit").onclick = () => go("editTasks");
     document.getElementById("erew").onclick = () => go("editRewards");
     document.getElementById("reports").onclick = () => go("reports");
+    document.getElementById("mystery").onclick = () => go("mystery");
+    document.getElementById("bondb").onclick = () => go("bond");
+    document.getElementById("bankb").onclick = () => go("bank");
+    document.getElementById("badgeb").onclick = () => go("badge");
     document.getElementById("planner").onclick = () => go("planner");
     renderApprovals();
     document.getElementById("runTests").onclick = runSafetyTests;
@@ -496,12 +542,13 @@
     const wk = Stars.weekStart(), mo = Stars.monthStart(), td = today();
     document.getElementById("family").innerHTML = `<div class="box center total">👨‍👩‍👦‍👦 Total family stars: <b>${total} ⭐</b></div>` +
       db.children.map(c => c.kind === "baby"
-      ? `<div class="card"><div class="avatar" style="background:${c.colour}">${c.avatar}</div><div class="info"><div class="name">${esc(c.name)}</div><div>Happy moments 💛</div></div></div>`
+      ? `<button class="card" data-baby="1"><div class="avatar" style="background:${c.colour}">${c.avatar}</div><div class="info"><div class="name">${esc(c.name)}</div><div>Happy moments 💛 · ${db.teamContributions.filter(x => x.by === "viyouhan").length} saved</div><div class="small">💛 Tap to add a happy moment to the Treasure Bank</div></div></button>`
       : `<button class="card" data-hist="${c.id}"><div class="avatar" style="background:${c.colour}">${c.avatar}</div>
         <div class="info"><div class="name">${esc(c.name)} · ${DB.balance(db, c.id)} ⭐</div>
           <div class="small">Earned: today +${Stars.earnedSince(db, c.id, td)} · this week +${Stars.earnedSince(db, c.id, wk)} · this month +${Stars.earnedSince(db, c.id, mo)}</div>
           <div class="small">📜 Tap for star history and Fix stars</div></div></button>`).join("");
     $app.querySelectorAll("[data-hist]").forEach(b => b.onclick = () => go("history", b.dataset.hist));
+    $app.querySelectorAll("[data-baby]").forEach(b => b.onclick = () => go("bank"));
 
     // Lists that should never change size get a tick. The others just show how many there are.
     const expected = { children:3, users:3, badges:6, weeklySchedules:7, monthlyChallenges:4, familyStarBank:1, parentSettings:1 };
@@ -541,9 +588,14 @@
     }
     if (t.kind === "correction") return (t.correctsId ? "↩️ " : "✏️ ") + "Amma: " + esc(t.note);
     if (t.kind === "reward") return "🎁 " + esc(t.note || "Reward");
+    if (t.kind === "mystery") return "🎁 Mystery Star Box" + (t.opened || canUndoView ? ": " + esc(t.note) : " (not opened yet)");
+    if (t.kind === "bond") return "🤝 " + esc(t.note);
+    if (t.kind === "bank") return "🏦 Put in the Family Treasure Bank";
     return "⭐ " + esc(t.note || t.kind);
   }
+  let canUndoView = false;
   function historyList(childId, canUndo) {
+    canUndoView = canUndo;
     const h = Stars.history(db, childId);
     if (!h.length) return `<p class="small">No stars yet. They'll show here once Amma approves a task.</p>`;
     const undone = new Set(db.starTransactions.map(t => t.correctsId).filter(Boolean));
@@ -614,13 +666,129 @@
     document.getElementById("back").onclick = () => go("parent");
   }
 
+  const waitingCount = () => Flow.pending(db).length + Shop.pending(db).length + Bond.pending(db).length;
+  const boysList = () => db.children.filter(c => c.kind === "child");
+  const pickBoys = (who) => `<div class="picks">${boysList().map(c => `<button class="btn ${c.id === who ? "" : "grey"}" data-who="${c.id}">${c.avatar} ${esc(c.name)}</button>`).join(" ")}</div>`;
+
+  // ---------- Mystery Star Box (parent only) ----------
+  function showMystery() {
+    let who = boysList()[0].id;
+    const draw = msg => {
+      $app.innerHTML = `
+        <div class="topbar"><h2>🎁 Mystery Star Box</h2><button class="btn grey" id="back">Back</button></div>
+        ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
+        <p class="small">Saw an unexpected good deed? Pack a box with a surprise 1 to 5 stars. He unwraps it on his page.</p>
+        ${pickBoys(who)}
+        <div class="box edit"><input class="tname" id="why" placeholder="What did he do? e.g. Tidied up without being asked">
+          <p class="center"><button class="btn" id="pack">🎁 Pack the box</button></p></div>`;
+      document.getElementById("back").onclick = () => go("parent");
+      $app.querySelectorAll("[data-who]").forEach(b => b.onclick = () => { who = b.dataset.who; draw(); });
+      document.getElementById("pack").onclick = () => {
+        const r = Mystery.pack(db, who, document.getElementById("why").value);
+        if (r.ok) save();
+        const c = db.children.find(x => x.id === who);
+        draw(r.ok ? { ok: true, text: `Packed! ${c.name} will find ${r.row.amount} ⭐ inside. Shh, it's a surprise 🤫` } : { ok: false, text: r.error });
+      };
+    };
+    draw(null);
+  }
+
+  // ---------- Brother Bond Challenge (parent only) ----------
+  function showBond() {
+    const draw = msg => {
+      const label = { active: "Running", done: "🎉 Done", stopped: "Stopped" };
+      $app.innerHTML = `
+        <div class="topbar"><h2>🤝 Brother Bond</h2><button class="btn grey" id="back">Back</button></div>
+        ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
+        <p class="small">Shared challenges. Either boy taps "We did it together!", you approve, and when the bar is full both boys get the stars.</p>
+        ${db.teamChallenges.map(ch => { const n = Bond.progress(db, ch.id); return `<div class="box">
+          <div class="row"><b>${ch.icon || "🌟"} ${esc(ch.name)}</b><span class="small">${label[ch.status]}</span></div>
+          ${bar(n / ch.goal * 100, "linear-gradient(90deg,#74c0fc,#b197fc)")}
+          <div class="row"><span class="small">${n} of ${ch.goal} times · +${ch.stars} ⭐ each</span>
+          ${ch.status === "active" ? `<button class="link" data-stop="${ch.id}">Stop</button>` : `<button class="btn small-btn" data-again="${ch.id}">Start again</button>`}</div></div>`; }).join("")}
+        <div class="box edit new"><b>➕ New challenge</b>
+          <input class="tname" id="cname" placeholder="e.g. Tidy the room together">
+          <div class="row"><label style="white-space:nowrap">Times <input class="tstars" id="cgoal" type="number" inputmode="numeric" value="5"></label>
+          <label style="white-space:nowrap">⭐ each <input class="tstars" id="cstars" type="number" inputmode="numeric" value="5"></label>
+          <button class="btn small-btn" id="cadd">Add</button></div></div>`;
+      document.getElementById("back").onclick = () => go("parent");
+      $app.querySelectorAll("[data-stop]").forEach(b => b.onclick = () => { Bond.stop(db, b.dataset.stop); save(); draw({ ok: true, text: "Stopped." }); });
+      $app.querySelectorAll("[data-again]").forEach(b => b.onclick = () => { Bond.restart(db, b.dataset.again); save(); draw({ ok: true, text: "Started again from 0 ✅" }); });
+      document.getElementById("cadd").onclick = () => {
+        const r = Bond.add(db, { name: document.getElementById("cname").value, goal: Number(document.getElementById("cgoal").value), stars: Number(document.getElementById("cstars").value) });
+        if (r.ok) save();
+        draw(r.ok ? { ok: true, text: `Added: ${r.row.name} ✅` } : { ok: false, text: r.error });
+      };
+    };
+    draw(null);
+  }
+
+  // ---------- Family Treasure Bank (parent only) ----------
+  function showBank() {
+    const draw = msg => {
+      const b = Bank.info(db), total = Bank.total(db);
+      const who = x => x.by === "viyouhan" ? "🐣 Viyouhan" : x.by === "amma" ? "👩 Amma" : x.by === "spend" ? "🎉 Spent on" : (db.children.find(c => c.id === x.by) || {}).name;
+      $app.innerHTML = `
+        <div class="topbar"><h2>🏦 Treasure Bank</h2><button class="btn grey" id="back">Back</button></div>
+        ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
+        <div class="box"><div class="row"><b>🏺 ${esc(b.goalName)}</b><span>${total} / ${b.goal} ⭐</span></div>
+          ${bar(total / b.goal * 100, "linear-gradient(90deg,#ffd43b,#ff922b)")}
+          ${total >= b.goal ? `<p class="center"><button class="btn" id="spend">🎉 The jar is full! Celebrate and start again</button></p>` : ""}</div>
+        <div class="box edit"><b>💛 Viyouhan's happy moment</b>
+          <input class="tname" id="vnote" placeholder="e.g. First giggle with Rihan">
+          <div class="row"><label style="white-space:nowrap">⭐ <input class="tstars" id="vamt" type="number" inputmode="numeric" value="3"></label><button class="btn small-btn" id="vadd">Add to the jar</button></div></div>
+        <div class="box edit"><b>👩 Amma adds stars</b>
+          <div class="row"><label style="white-space:nowrap">⭐ <input class="tstars" id="aamt" type="number" inputmode="numeric" value="5"></label><button class="btn small-btn" id="aadd">Add to the jar</button></div></div>
+        <div class="box edit"><b>🎯 Family goal</b>
+          <input class="tname" id="gname" value="${esc(b.goalName)}">
+          <div class="row"><label style="white-space:nowrap">⭐ <input class="tstars" id="ggoal" type="number" inputmode="numeric" value="${b.goal}"></label><button class="btn small-btn" id="gsave">💾</button></div></div>
+        <h2>Who put stars in</h2>
+        <div class="box"><ul class="hist">${db.teamContributions.slice().reverse().slice(0, 50).map(x => `<li><div>${esc(who(x) || "")}${x.note ? ": " + esc(x.note) : ""}<div class="small">${new Date(x.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</div></div><div class="amt ${x.amount > 0 ? "ok" : "bad"}">${x.amount > 0 ? "+" : ""}${x.amount}</div></li>`).join("") || `<li class="small">Nothing yet.</li>`}</ul></div>`;
+      document.getElementById("back").onclick = () => go("parent");
+      const done = (r, text) => { if (r.ok) save(); draw(r.ok ? { ok: true, text } : { ok: false, text: r.error }); };
+      document.getElementById("vadd").onclick = () => done(Bank.parentAdd(db, "viyouhan", Number(document.getElementById("vamt").value), document.getElementById("vnote").value), "💛 Happy moment saved in the jar!");
+      document.getElementById("aadd").onclick = () => done(Bank.parentAdd(db, "amma", Number(document.getElementById("aamt").value), ""), "Added to the jar ✅");
+      document.getElementById("gsave").onclick = () => done(Bank.setGoal(db, document.getElementById("gname").value, Number(document.getElementById("ggoal").value)), "Goal saved ✅");
+      const sp = document.getElementById("spend"); if (sp) sp.onclick = () => done(Bank.spend(db), "🎉 Enjoy your family treat! The jar starts again.");
+    };
+    draw(null);
+  }
+
+  // ---------- Weekly badges (parent only) ----------
+  function showBadge() {
+    let who = boysList()[0].id;
+    const draw = msg => {
+      const mine = new Set(Badges.thisWeek(db, who).map(a => a.badgeId));
+      $app.innerHTML = `
+        <div class="topbar"><h2>🏅 Give a badge</h2><button class="btn grey" id="back">Back</button></div>
+        ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
+        <p class="small">Badges are for this week (from Monday). Each badge once a week per boy.</p>
+        ${pickBoys(who)}
+        <div class="shelf">${db.badges.map(b => `<button class="badge pickb ${mine.has(b.id) ? "earned" : ""}" data-badge="${b.id}" ${mine.has(b.id) ? "disabled" : ""}><div class="bicon">${b.icon}</div><div>${esc(b.name)}</div><div class="small">${mine.has(b.id) ? "✅ This week" : "Tap to give"}</div></button>`).join("")}</div>`;
+      document.getElementById("back").onclick = () => go("parent");
+      $app.querySelectorAll("[data-who]").forEach(b => b.onclick = () => { who = b.dataset.who; draw(); });
+      $app.querySelectorAll("[data-badge]").forEach(b => b.onclick = () => {
+        const r = Badges.give(db, who, b.dataset.badge); if (r.ok) save();
+        const c = db.children.find(x => x.id === who), bd = db.badges.find(x => x.id === b.dataset.badge);
+        draw(r.ok ? { ok: true, text: `${bd.icon} ${bd.name} given to ${c.name}!` } : { ok: false, text: "Already given this week." });
+      });
+    };
+    draw(null);
+  }
+
   // ---------- Approvals (parent area) ----------
   function renderApprovals() {
     const list = Flow.pending(db).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const reqs = Shop.pending(db).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const el = document.getElementById("approvals");
-    if (!list.length && !reqs.length) { el.innerHTML = `<div class="box center">✨ Nothing waiting for approval.</div>`; return; }
-    el.innerHTML = (reqs.length ? `<h2>🎁 Reward requests (${reqs.length})</h2>` + reqs.map(r => {
+    const bonds = Bond.pending(db);
+    if (!list.length && !reqs.length && !bonds.length) { el.innerHTML = `<div class="box center">✨ Nothing waiting for approval.</div>`; return; }
+    el.innerHTML = (bonds.length ? `<h2>🤝 Brother Bond (${bonds.length})</h2>` + bonds.map(e => {
+      const c = db.children.find(x => x.id === e.childId), ch = db.teamChallenges.find(x => x.id === e.challengeId);
+      return `<div class="box appr"><div class="row"><div class="avatar sm" style="background:${c.colour}">${c.avatar}</div>
+        <div class="info"><b>${esc(c.name)}</b> says: we did "${esc(ch.name)}" together<div class="small">${Bond.progress(db, ch.id)} of ${ch.goal} so far · both get +${ch.stars} ⭐ when full</div></div></div>
+        <div class="row btns"><button class="btn" data-bok="${e.id}">✅ Approve</button><button class="btn grey" data-bno="${e.id}">↩️ Not yet</button></div></div>`;
+    }).join("") : "") + (reqs.length ? `<h2>🎁 Reward requests (${reqs.length})</h2>` + reqs.map(r => {
       const c = db.children.find(x => x.id === r.childId), rw = db.rewards.find(x => x.id === r.rewardId);
       const bal = DB.balance(db, r.childId);
       return `<div class="box appr"><div class="row"><div class="avatar sm" style="background:${c.colour}">${c.avatar}</div>
@@ -636,6 +804,8 @@
     const after = msg => { save(); showParent(msg); };
     el.querySelectorAll("[data-rok]").forEach(b => b.onclick = () => { const r = Shop.approve(db, b.dataset.rok); after(r.ok ? `Reward approved: ${r.row.amount} ⭐ for ${db.children.find(c => c.id === r.row.childId).name} 🎁` : r.error); });
     el.querySelectorAll("[data-rno]").forEach(b => b.onclick = () => { Shop.decline(db, b.dataset.rno); after("Not now. No stars were taken."); });
+    el.querySelectorAll("[data-bok]").forEach(b => b.onclick = () => { const r = Bond.approve(db, b.dataset.bok); after(r.finished ? `🎉 "${r.challenge.name}" is complete! Both boys got +${r.challenge.stars} ⭐` : r.ok ? "Approved ✅ One step closer!" : r.error); });
+    el.querySelectorAll("[data-bno]").forEach(b => b.onclick = () => { Bond.returnIt(db, b.dataset.bno); after("Sent back. No stars were taken."); });
     el.querySelectorAll("[data-ok]").forEach(b => b.onclick = () => { const r = Flow.approve(db, b.dataset.ok); after(r.ok ? `Approved: +${r.row.amount} ⭐ for ${db.children.find(c => c.id === r.row.childId).name}` : r.error); });
     el.querySelectorAll("[data-no]").forEach(b => b.onclick = () => { Flow.returnIt(db, b.dataset.no); after("Sent back. No stars were taken."); });
     const all = document.getElementById("okall");
@@ -959,6 +1129,34 @@
     check("This week's report adds up to his earned stars", wkR.earned === Stars.earnedSince(p, "laksshan", Stars.weekStart()) && wkR.spent === 25);
     check("Report counts tasks possible from the task days", Report.forChild(p, "laksshan", "2026-12-12", "2026-12-12").possible === (today() >= "2026-12-12" ? 10 : 0));
     check("Rihan can't open Reports or Planner", !Auth.canOpen(rihan, "reports") && !Auth.canOpen(rihan, "planner"));
+    // Stage 10: special features
+    Stars.resetAll(p);
+    check("Mystery box needs a reason", !Mystery.pack(p, "rihan", "").ok);
+    const mb = Mystery.pack(p, "rihan", "Tidied up");
+    check("Mystery box gives 1 to 5 stars, waiting to be opened", mb.ok && mb.row.amount >= 1 && mb.row.amount <= 5 && Mystery.unopened(p, "rihan").length === 1);
+    Mystery.open(p, mb.row.id);
+    check("After opening, no boxes are left", Mystery.unopened(p, "rihan").length === 0);
+    check("There are 4 starter Brother Bond challenges", p.teamChallenges.length === 4 && Bond.active(p).length === 4);
+    const b1 = Bond.log(p, "bond-1", "rihan");
+    check("A brother logs 'Help each other'; it waits for Amma", b1.ok && Bond.progress(p, "bond-1") === 0);
+    check("Logging again while waiting is blocked", !Bond.log(p, "bond-1", "laksshan").ok);
+    Bond.approve(p, b1.row.id);
+    for (let i = 0; i < 4; i++) Bond.approve(p, Bond.log(p, "bond-1", i % 2 ? "rihan" : "laksshan").row.id);
+    check("After 5 approvals the challenge is done and BOTH boys get +5 once",
+      p.teamChallenges[0].status === "done" && p.starTransactions.filter(t => t.kind === "bond").length === 2 && DB.balance(p, "laksshan") === 5);
+    check("A finished challenge can't be logged", !Bond.log(p, "bond-1", "rihan").ok);
+    Bond.restart(p, "bond-1");
+    for (let i = 0; i < 5; i++) Bond.approve(p, Bond.log(p, "bond-1", "rihan").row.id);
+    check("Started again, the boys can earn it a second time", p.starTransactions.filter(t => t.kind === "bond").length === 4);
+    const balL = DB.balance(p, "laksshan");
+    check("Laksshan puts 5 stars in the Treasure Bank", Bank.deposit(p, "laksshan", 5).ok && DB.balance(p, "laksshan") === balL - 5 && Bank.total(p) === 5);
+    check("He can't put in more stars than he has", !Bank.deposit(p, "laksshan", 999).ok);
+    check("Viyouhan's happy moment needs a note, then adds to the jar", !Bank.parentAdd(p, "viyouhan", 3, "").ok && Bank.parentAdd(p, "viyouhan", 3, "First giggle").ok && Bank.total(p) === 8);
+    check("The jar can't be spent before it is full", !Bank.spend(p).ok);
+    Bank.setGoal(p, "Family picnic", 10); Bank.parentAdd(p, "amma", 2, "");
+    check("When full, Amma celebrates and the jar starts again", Bank.spend(p).ok && Bank.total(p) === 0);
+    check("A badge can be given once a week", Badges.give(p, "rihan", "badge-5").ok && !Badges.give(p, "rihan", "badge-5").ok && Badges.give(p, "rihan", "badge-5", "2099-01-05").ok);
+    check("Rihan can't open the Mystery box, Bond, Bank or Badge pages", ["mystery", "bond", "bank", "badge"].every(pg => !Auth.canOpen(rihan, pg)));
     const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
     check("The recovery code works, and a wrong code doesn't",
       (await Auth.checkRecovery(p, code.toLowerCase())) && !(await Auth.checkRecovery(p, "AAAA-BBBB")));

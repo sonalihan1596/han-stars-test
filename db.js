@@ -19,15 +19,16 @@ const SCHEMA = {
   activities:         { required: ["id", "name", "stars", "type"] },
   assignedActivities: { required: ["id", "childId", "activityId"], links: { childId: "children", activityId: "activities" }, unique: [["childId", "activityId"]] },
   taskSubmissions:    { required: ["id", "childId", "activityId", "date", "status"], links: { childId: "children", activityId: "activities" }, unique: [["childId", "activityId", "date"]] },
-  starTransactions:   { required: ["id", "childId", "amount", "kind", "createdAt"], links: { childId: "children", submissionId: "taskSubmissions", rewardRequestId: "rewardRequests" }, unique: [["submissionId"], ["rewardRequestId"]] },
+  starTransactions:   { required: ["id", "childId", "amount", "kind", "createdAt"], links: { childId: "children", submissionId: "taskSubmissions", rewardRequestId: "rewardRequests", contributionId: "teamContributions", teamChallengeId: "teamChallenges" }, unique: [["submissionId"], ["rewardRequestId"], ["contributionId"], ["bondKey"]] },
   rewards:            { required: ["id", "name", "cost"] },
   rewardRequests:     { required: ["id", "childId", "rewardId", "status", "createdAt"], links: { childId: "children", rewardId: "rewards" } },
   badges:             { required: ["id", "name"] },
   childAchievements:  { required: ["id", "childId", "badgeId", "week"], links: { childId: "children", badgeId: "badges" }, unique: [["childId", "badgeId", "week"]] },
   weeklySchedules:    { required: ["id", "day", "theme"], unique: [["day"]] },
   monthlyChallenges:  { required: ["id", "week", "theme"], unique: [["week"]] },
-  teamChallenges:     { required: ["id", "name", "goal"] },
-  teamContributions:  { required: ["id", "childId", "amount", "createdAt"], links: { childId: "children", teamChallengeId: "teamChallenges" } },
+  teamChallenges:     { required: ["id", "name", "goal", "stars", "status"] },
+  bondEntries:        { required: ["id", "challengeId", "childId", "status", "createdAt"], links: { challengeId: "teamChallenges", childId: "children" } },
+  teamContributions:  { required: ["id", "by", "amount", "createdAt"], links: { childId: "children" } },
   familyStarBank:     { required: ["id", "name", "goal"] },
   notifications:      { required: ["id", "text", "createdAt"] },
   parentSettings:     { required: ["id"] },
@@ -97,9 +98,17 @@ function makeStarterData() {
    ["Kindness Star", "💖"], ["Best Brother", "👦"], ["Little Leader", "👑"]]
     .forEach(([name, icon], i) => d.badges.push({ id: `badge-${i + 1}`, name, icon }));
 
-  d.familyStarBank.push({ id: "bank", name: "Family Treasure Bank", goal: 200 });
+  d.familyStarBank.push({ id: "bank", name: "Family Treasure Bank", goal: 200, goalName: "Special family outing" });
+  seedChallenges(d);
   d.parentSettings.push({ id: "settings", appName: "Han Brothers – Stars & Rewards", createdOn: new Date().toISOString() });
   return d;
+}
+
+// Stage 10: starter Brother Bond challenges
+function seedChallenges(d) {
+  [["Help each other", "🤝"], ["Share toys", "🧸"], ["Play peacefully together", "🕊️"], ["Support each other", "💪"]]
+    .forEach(([name, icon], i) => d.teamChallenges.push({ id: `bond-${i + 1}`, name, icon, goal: 5, stars: 5, status: "active" }));
+  d.parentSettings[0] && (d.parentSettings[0].bondSeeded = true);
 }
 
 // ---------- 3. Checking a row before it is saved ----------
@@ -126,7 +135,7 @@ function checkRow(d, table, row) {
     if (!Number.isInteger(row.amount) || row.amount === 0) return "Star amount must be a whole number, not 0.";
     // No automatic deductions: stars only go down for an approved reward or a parent correction.
     if (row.kind === "correction" && !String(row.note || "").trim()) return "Please write a reason for the change.";
-    if (row.amount < 0 && !["reward", "correction"].includes(row.kind))
+    if (row.amount < 0 && !["reward", "correction", "bank"].includes(row.kind))
       return "Stars can only be taken away for a reward or a parent correction.";
     if (row.kind === "reward") {
       const req = d.rewardRequests.find(x => x.id === row.rewardRequestId);
@@ -153,7 +162,14 @@ const DB = {
   load() {
     const raw = localStorage.getItem(DB_KEY);
     if (!raw) { const fresh = makeStarterData(); this.save(fresh); return fresh; }
-    return JSON.parse(raw);
+    const d = JSON.parse(raw);
+    // Upgrades for phones that started on an older version: add any new lists.
+    for (const t in SCHEMA) if (!d[t]) d[t] = [];
+    const st = d.parentSettings[0];
+    if (st && !st.bondSeeded && !d.teamChallenges.length) { seedChallenges(d); }
+    if (st) st.bondSeeded = true;
+    const bank = d.familyStarBank[0]; if (bank && !bank.goalName) bank.goalName = "Special family outing";
+    return d;
   },
   save(d) { localStorage.setItem(DB_KEY, JSON.stringify(d)); },
   // Adds a row if it passes every rule. Returns { ok, error, row }.
@@ -366,6 +382,7 @@ const Stars = {
     const t = d.starTransactions.find(x => x.id === txId);
     if (!t) return { ok: false, error: "Not found." };
     if (t.kind === "correction" && t.correctsId) return { ok: false, error: "This entry is already an undo." };
+    if (t.kind === "bank") return { ok: false, error: "Treasure Bank deposits can't be undone here." };
     if (d.starTransactions.some(x => x.correctsId === txId)) return { ok: false, error: "Already undone." };
     const res = this.correct(d, t.childId, -t.amount, note || `Undo: ${t.note || t.kind}`, txId);
     // An undone task goes back, so he can do it again.
@@ -377,7 +394,8 @@ const Stars = {
   },
   // Start fresh: clears stars and their history. Tasks, rewards, PINs and looks stay.
   resetAll(d) {
-    for (const t of ["taskSubmissions", "starTransactions", "rewardRequests", "childAchievements", "teamContributions", "notifications"]) d[t] = [];
+    for (const t of ["taskSubmissions", "starTransactions", "rewardRequests", "childAchievements", "teamContributions", "bondEntries", "notifications"]) d[t] = [];
+    d.teamChallenges.forEach(c => { c.status = "active"; });
     d.children.forEach(c => { c.seenTx = 0; });
     if (d.parentSettings[0]) d.parentSettings[0].countFrom = today();
   },
@@ -511,4 +529,116 @@ const Report = {
     return { earned, spent, tasksDone, possible, pct: possible ? Math.round(tasksDone / possible * 100) : 0, deeds, perDay,
              bestDay: best && best[1] > 0 ? best[0] : null };
   },
+};
+
+// =============================================================
+//  Stage 10: Mystery Star Box, Brother Bond Challenge,
+//  Family Treasure Bank and weekly badges
+// =============================================================
+const Mystery = {
+  // Amma packs a box with a surprise number of stars (1 to 5). The stars count straight away;
+  // the boy gets to unwrap the box on his page.
+  pack(d, childId, reason, min = 1, max = 5) {
+    if (!String(reason || "").trim()) return { ok: false, error: "Write what the good deed was." };
+    const n = min + Math.floor(Math.random() * (max - min + 1));
+    return DB.add(d, "starTransactions", { childId, amount: n, kind: "mystery", note: String(reason).trim(), opened: false, createdAt: new Date().toISOString() });
+  },
+  unopened: (d, childId) => d.starTransactions.filter(t => t.childId === childId && t.kind === "mystery" && !t.opened),
+  open(d, txId) { const t = d.starTransactions.find(x => x.id === txId); if (t) t.opened = true; return t; },
+};
+
+const Bond = {
+  active: d => d.teamChallenges.filter(c => c.status === "active"),
+  progress: (d, challengeId) => d.bondEntries.filter(e => e.challengeId === challengeId && e.status === "approved").length,
+  waiting: (d, challengeId) => d.bondEntries.find(e => e.challengeId === challengeId && e.status === "pending"),
+  pending: d => d.bondEntries.filter(e => e.status === "pending"),
+  // Either boy taps "We did it together!"
+  log(d, challengeId, childId) {
+    const ch = d.teamChallenges.find(c => c.id === challengeId);
+    if (!ch || ch.status !== "active") return { ok: false, error: "This challenge isn't running." };
+    if (this.waiting(d, challengeId)) return { ok: false, error: "Already waiting for Amma's OK." };
+    return DB.add(d, "bondEntries", { challengeId, childId, status: "pending", createdAt: new Date().toISOString() });
+  },
+  // Amma approves one step. When the bar is full, both boys get the bonus once.
+  approve(d, entryId) {
+    const e = d.bondEntries.find(x => x.id === entryId);
+    if (!e || e.status !== "pending") return { ok: false, error: "This one was already dealt with." };
+    const ch = d.teamChallenges.find(c => c.id === e.challengeId);
+    e.status = "approved"; e.approvedAt = new Date().toISOString();
+    let finished = false;
+    if (ch.status === "active" && this.progress(d, ch.id) >= ch.goal) {
+      ch.status = "done"; ch.doneAt = e.approvedAt; finished = true;
+      for (const c of d.children.filter(c => c.kind === "child"))
+        DB.add(d, "starTransactions", { childId: c.id, amount: ch.stars, kind: "bond", teamChallengeId: ch.id, bondKey: `${ch.id}:${c.id}:${ch.round || 1}`,
+          note: `Brother Bond: ${ch.name}`, createdAt: e.approvedAt });
+    }
+    return { ok: true, finished, challenge: ch };
+  },
+  returnIt(d, entryId) {
+    const e = d.bondEntries.find(x => x.id === entryId);
+    if (!e || e.status !== "pending") return { ok: false, error: "This one was already dealt with." };
+    e.status = "returned"; return { ok: true };
+  },
+  // Amma's tools
+  check(name, goal, stars) {
+    if (!String(name || "").trim()) return "Please type a challenge name.";
+    if (!(Number.isInteger(goal) && goal >= 1 && goal <= 50)) return "Times must be a whole number from 1 to 50.";
+    if (!(Number.isInteger(stars) && stars >= 1 && stars <= 100)) return "Stars must be a whole number from 1 to 100.";
+    return null;
+  },
+  add(d, { name, goal, stars }) {
+    const problem = this.check(name, goal, stars); if (problem) return { ok: false, error: problem };
+    return DB.add(d, "teamChallenges", { name: name.trim(), icon: "🌟", goal, stars, status: "active" });
+  },
+  // Start a finished challenge again (a new round). Old progress stays in the history.
+  restart(d, challengeId) {
+    const ch = d.teamChallenges.find(c => c.id === challengeId);
+    d.bondEntries.filter(e => e.challengeId === challengeId && e.status === "approved").forEach(e => { e.status = "archived"; });
+    ch.round = (ch.round || 1) + 1; ch.status = "active";
+    return { ok: true };
+  },
+  stop(d, challengeId) { const ch = d.teamChallenges.find(c => c.id === challengeId); ch.status = "stopped"; return { ok: true }; },
+};
+
+const Bank = {
+  info: d => d.familyStarBank[0],
+  total: d => d.teamContributions.reduce((n, c) => n + c.amount, 0),
+  // A boy puts some of his own stars in.
+  deposit(d, childId, amount) {
+    if (!Number.isInteger(amount) || amount <= 0) return { ok: false, error: "Choose how many stars." };
+    if (Shop.spendable(d, childId) < amount) return { ok: false, error: "Not enough stars." };
+    const now = new Date().toISOString();
+    const c = DB.add(d, "teamContributions", { by: childId, childId, amount, createdAt: now });
+    if (!c.ok) return c;
+    const t = DB.add(d, "starTransactions", { childId, amount: -amount, kind: "bank", contributionId: c.row.id, note: "Put in the Family Treasure Bank", createdAt: now });
+    if (!t.ok) d.teamContributions = d.teamContributions.filter(x => x !== c.row);
+    return t.ok ? c : t;
+  },
+  // Amma adds stars, for herself or for Viyouhan's happy moments.
+  parentAdd(d, by, amount, note) {
+    if (!Number.isInteger(amount) || amount <= 0 || amount > 100) return { ok: false, error: "Stars must be a whole number from 1 to 100." };
+    if (by === "viyouhan" && !String(note || "").trim()) return { ok: false, error: "Write the happy moment." };
+    return DB.add(d, "teamContributions", { by, childId: by === "viyouhan" ? "viyouhan" : undefined, amount, note: String(note || "").trim(), createdAt: new Date().toISOString() });
+  },
+  // When the jar reaches the goal, Amma celebrates and the jar starts again.
+  spend(d) {
+    const b = this.info(d);
+    if (this.total(d) < b.goal) return { ok: false, error: "The jar isn't full yet." };
+    return DB.add(d, "teamContributions", { by: "spend", amount: -b.goal, note: b.goalName, createdAt: new Date().toISOString() });
+  },
+  setGoal(d, goalName, goal) {
+    if (!String(goalName || "").trim()) return { ok: false, error: "Type what the family is saving for." };
+    if (!(Number.isInteger(goal) && goal >= 10 && goal <= 5000)) return { ok: false, error: "The goal must be a whole number from 10 to 5000." };
+    Object.assign(this.info(d), { goalName: goalName.trim(), goal });
+    return { ok: true };
+  },
+};
+
+const Badges = {
+  weekKey: (t = new Date()) => Stars.weekStart(t),     // a badge is "for the week starting Monday ..."
+  give(d, childId, badgeId, week = this.weekKey()) {
+    return DB.add(d, "childAchievements", { childId, badgeId, week, createdAt: new Date().toISOString() });
+  },
+  thisWeek: (d, childId) => d.childAchievements.filter(a => a.childId === childId && a.week === Badges.weekKey()),
+  count: (d, childId, badgeId) => d.childAchievements.filter(a => a.childId === childId && a.badgeId === badgeId).length,
 };
