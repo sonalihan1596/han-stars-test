@@ -125,6 +125,7 @@ function checkRow(d, table, row) {
   if (table === "starTransactions") {
     if (!Number.isInteger(row.amount) || row.amount === 0) return "Star amount must be a whole number, not 0.";
     // No automatic deductions: stars only go down for an approved reward or a parent correction.
+    if (row.kind === "correction" && !String(row.note || "").trim()) return "Please write a reason for the change.";
     if (row.amount < 0 && !["reward", "correction"].includes(row.kind))
       return "Stars can only be taken away for a reward or a parent correction.";
     if (row.kind === "task") {
@@ -322,5 +323,51 @@ const Flow = {
     const problem = this.checkTask(name, stars); if (problem) return { ok: false, error: problem };
     a.name = name.trim(); a.stars = stars; a.active = active;   // past stars stay as they were earned
     return { ok: true, row: a };
+  },
+};
+
+// =============================================================
+//  Stage 7: star history, totals, corrections and starting fresh
+// =============================================================
+const Stars = {
+  // Newest first, each entry with the balance just after it.
+  history(d, childId) {
+    let run = 0;
+    return d.starTransactions.filter(t => t.childId === childId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map(t => ({ ...t, after: (run += t.amount) }))
+      .reverse();
+  },
+  // Stars earned (positive entries only) from a date, "YYYY-MM-DD", up to now.
+  earnedSince(d, childId, fromDate) {
+    // Counts stars earned, minus Amma's fixes. Spending on rewards doesn't lower it.
+    return d.starTransactions.filter(t => t.childId === childId && (t.amount > 0 || t.kind === "correction") && today(new Date(t.createdAt)) >= fromDate)
+      .reduce((n, t) => n + t.amount, 0);
+  },
+  weekStart(t = new Date()) { const x = new Date(t); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return today(x); }, // Monday
+  monthStart(t = new Date()) { return today(new Date(t.getFullYear(), t.getMonth(), 1)); },
+  // Amma adds or removes stars. A reason is required, and the balance can't go below 0.
+  correct(d, childId, amount, note, correctsId) {
+    if (!Number.isInteger(amount) || amount === 0) return { ok: false, error: "Type a whole number of stars, like 3 or -2." };
+    if (DB.balance(d, childId) + amount < 0) return { ok: false, error: `That would take the balance below 0 (it is ${DB.balance(d, childId)}).` };
+    return DB.add(d, "starTransactions", { childId, amount, kind: "correction", note: String(note || "").trim(), correctsId,
+      by: "parent", createdAt: new Date().toISOString() });
+  },
+  // Undo = a new entry that cancels the old one. The old one stays, so the history is honest.
+  undo(d, txId, note) {
+    const t = d.starTransactions.find(x => x.id === txId);
+    if (!t) return { ok: false, error: "Not found." };
+    if (t.kind === "correction" && t.correctsId) return { ok: false, error: "This entry is already an undo." };
+    if (d.starTransactions.some(x => x.correctsId === txId)) return { ok: false, error: "Already undone." };
+    const res = this.correct(d, t.childId, -t.amount, note || `Undo: ${t.note || t.kind}`, txId);
+    // An undone task goes back, so he can do it again.
+    const sub = res.ok && t.submissionId && d.taskSubmissions.find(s => s.id === t.submissionId);
+    if (sub) { sub.status = "returned"; sub.undone = true; }
+    return res;
+  },
+  // Start fresh: clears stars and their history. Tasks, rewards, PINs and looks stay.
+  resetAll(d) {
+    for (const t of ["taskSubmissions", "starTransactions", "rewardRequests", "childAchievements", "teamContributions", "notifications"]) d[t] = [];
+    d.children.forEach(c => { c.seenTx = 0; });
   },
 };

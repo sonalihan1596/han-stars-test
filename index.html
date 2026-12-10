@@ -90,6 +90,12 @@
   .edit input.tname { width:100%; font:inherit; padding:8px 10px; border-radius:12px; border:2px solid #e3d6f3; margin-bottom:8px; }
   .edit input.tstars { width:64px; font:inherit; padding:6px; border-radius:10px; border:2px solid #e3d6f3; }
   .edit.off { opacity:.55; } .edit.new { background:#fdfaff; }
+  .total { font-size:1.15rem; }
+  .hist { list-style:none; padding:0; margin:4px 0; }
+  .hist li { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px dashed #eadff5; }
+  .hist .amt { font-weight:bold; text-align:right; white-space:nowrap; }
+  .hist .link { padding:0; font-size:.85rem; }
+  .hist li.struck > div:first-child { text-decoration:line-through; opacity:.6; }
   footer { text-align:center; font-size:.8rem; opacity:.6; padding:20px; }
 </style>
 </head>
@@ -97,7 +103,7 @@
 <header>
   <img src="icon-192.png" alt="">
   <h1>Han Brothers ⭐</h1>
-  <p class="sub">Stars &amp; Rewards · Stage 6 test</p>
+  <p class="sub">Stars &amp; Rewards · Stage 7 test</p>
 </header>
 <main id="app"></main>
 <footer>Your data stays on this phone only. · Data version <span id="ver"></span></footer>
@@ -121,7 +127,7 @@
     if (!settings().pinsReady) return showSetup();
     const me = currentUser();
     if (page !== "who" && page !== "pin" && page !== "forgot" && !Auth.canOpen(me, page, arg)) return showWho();
-    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks }[page])(arg);
+    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks, history: showHistory, reset: showReset }[page])(arg);
     window.scrollTo(0, 0);
   }
   function lock() { Session.end(); go("who"); }
@@ -374,6 +380,7 @@
       <details><summary>💖 Good deeds (${deeds.length})</summary>
         <p class="small">Did something kind? Tell Amma!</p>
         <ul class="tasks">${deeds.map(a => taskRow(a, true)).join("")}</ul></details>
+      <details><summary>📜 My star history</summary>${historyList(childId, false)}</details>
       <details><summary>🛍️ Reward shop (${db.rewards.filter(r => r.available).length})</summary>
         <ol>${db.rewards.filter(r => r.available).map(r => `<li class="${r.cost <= bal ? "ok" : ""}">${esc(r.name)} – ${r.cost} ⭐${r.cost <= bal ? " ✔" : ""}</li>`).join("")}</ol>
         <p class="small">Asking for a reward comes in Stage 8.</p></details>`;
@@ -427,8 +434,12 @@
       <h2>🛡️ Safety tests</h2>
       <div class="note">These try to break the rules on a practice copy. Your real data and PINs are not changed.</div>
       <p class="center"><button class="btn" id="runTests">Run safety tests</button></p>
-      <div class="box" id="tests" hidden></div>`;
+      <div class="box" id="tests" hidden></div>
+      <h2>🧹 Start fresh</h2>
+      <div class="note">Clears all stars and star history so the boys start from 0. Tasks, rewards, PINs and looks stay.</div>
+      <p class="center"><button class="btn grey" id="reset">🧹 Start fresh…</button></p>`;
     document.getElementById("lock").onclick = lock;
+    document.getElementById("reset").onclick = () => go("reset");
     document.getElementById("pins").onclick = () => go("changePins");
     document.getElementById("look").onclick = () => go("look");
     document.getElementById("give").onclick = () => go("give");
@@ -436,11 +447,17 @@
     renderApprovals();
     document.getElementById("runTests").onclick = runSafetyTests;
 
-    document.getElementById("family").innerHTML = db.children.map(c => `
-      <div class="card"><div class="avatar" style="background:${c.colour}">${c.avatar}</div>
-        <div class="info"><div class="name">${esc(c.name)}</div>
-          <div>${c.kind === "baby" ? "Happy moments 💛" : "⭐ " + DB.balance(db, c.id) + " stars · " + DB.tasksFor(db, c.id).filter(a => a.type === "daily").length + " daily tasks"}</div>
-        </div></div>`).join("");
+    const boys = db.children.filter(c => c.kind === "child");
+    const total = boys.reduce((n, c) => n + DB.balance(db, c.id), 0);
+    const wk = Stars.weekStart(), mo = Stars.monthStart(), td = today();
+    document.getElementById("family").innerHTML = `<div class="box center total">👨‍👩‍👦‍👦 Total family stars: <b>${total} ⭐</b></div>` +
+      db.children.map(c => c.kind === "baby"
+      ? `<div class="card"><div class="avatar" style="background:${c.colour}">${c.avatar}</div><div class="info"><div class="name">${esc(c.name)}</div><div>Happy moments 💛</div></div></div>`
+      : `<button class="card" data-hist="${c.id}"><div class="avatar" style="background:${c.colour}">${c.avatar}</div>
+        <div class="info"><div class="name">${esc(c.name)} · ${DB.balance(db, c.id)} ⭐</div>
+          <div class="small">Earned: today +${Stars.earnedSince(db, c.id, td)} · this week +${Stars.earnedSince(db, c.id, wk)} · this month +${Stars.earnedSince(db, c.id, mo)}</div>
+          <div class="small">📜 Tap for star history and Fix stars</div></div></button>`).join("");
+    $app.querySelectorAll("[data-hist]").forEach(b => b.onclick = () => go("history", b.dataset.hist));
 
     // Lists that should never change size get a tick. The others just show how many there are.
     const expected = { children:3, users:3, badges:6, weeklySchedules:7, monthlyChallenges:4, familyStarBank:1, parentSettings:1 };
@@ -469,6 +486,88 @@
     ];
     document.getElementById("lists").innerHTML = sections.map(([title, tag, items]) =>
       `<details><summary>${title} (${items.length})</summary><${tag}>${items.map(x => `<li>${x}</li>`).join("")}</${tag}></details>`).join("");
+  }
+
+  // ---------- Star history ----------
+  function txLabel(t) {
+    if (t.kind === "task") {
+      const sub = db.taskSubmissions.find(s => s.id === t.submissionId);
+      const a = sub && db.activities.find(x => x.id === sub.activityId);
+      return (a && a.type === "good_deed" ? "💖 " : "✅ ") + esc(t.note || (a ? a.name : "Task"));
+    }
+    if (t.kind === "correction") return (t.correctsId ? "↩️ " : "✏️ ") + "Amma: " + esc(t.note);
+    if (t.kind === "reward") return "🎁 " + esc(t.note || "Reward");
+    return "⭐ " + esc(t.note || t.kind);
+  }
+  function historyList(childId, canUndo) {
+    const h = Stars.history(db, childId);
+    if (!h.length) return `<p class="small">No stars yet. They'll show here once Amma approves a task.</p>`;
+    const undone = new Set(db.starTransactions.map(t => t.correctsId).filter(Boolean));
+    return `<ul class="hist">${h.slice(0, canUndo ? 200 : 30).map(t => {
+      const d = new Date(t.createdAt);
+      const when = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+      const undo = canUndo && !t.correctsId && !undone.has(t.id) ? `<button class="link" data-undo="${t.id}">Undo</button>` : (undone.has(t.id) ? `<span class="small">undone</span>` : "");
+      return `<li class="${undone.has(t.id) ? "struck" : ""}"><div><div>${txLabel(t)}</div><div class="small">${when} · balance ${t.after}</div></div>
+        <div class="amt ${t.amount > 0 ? "ok" : "bad"}">${t.amount > 0 ? "+" : ""}${t.amount}${undo ? "<br>" + undo : ""}</div></li>`;
+    }).join("")}</ul>`;
+  }
+  function showHistory(childId, message) {
+    const c = db.children.find(x => x.id === childId);
+    const draw = msg => {
+      $app.innerHTML = `
+        <div class="topbar"><h2>📜 ${esc(c.name)}'s stars</h2><button class="btn grey" id="back">Back</button></div>
+        ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
+        <div class="card"><div class="avatar" style="background:${c.colour}">${c.avatar}</div>
+          <div class="info"><div class="name">${DB.balance(db, childId)} ⭐</div>
+          <div class="small">Earned this week +${Stars.earnedSince(db, childId, Stars.weekStart())} · this month +${Stars.earnedSince(db, childId, Stars.monthStart())}</div></div></div>
+        <div class="box edit"><b>✏️ Fix stars</b>
+          <div class="small">Use + to add (for example 3) or - to remove (for example -2). A reason is required and is saved in the history.</div>
+          <div class="row"><label style="white-space:nowrap">⭐ <input class="tstars" id="amt" type="number" inputmode="numeric" placeholder="3"></label>
+          <input class="tname" id="why" placeholder="Reason, e.g. Approved by mistake" style="margin:0"></div>
+          <p class="center"><button class="btn small-btn" id="fix">Save</button></p></div>
+        <h2>History (newest first)</h2>
+        <div class="box">${historyList(childId, true)}</div>`;
+      document.getElementById("back").onclick = () => go("parent");
+      document.getElementById("fix").onclick = () => {
+        const r = Stars.correct(db, childId, Number(document.getElementById("amt").value), document.getElementById("why").value);
+        if (r.ok) save();
+        draw(r.ok ? { ok: true, text: `Saved: ${r.row.amount > 0 ? "+" : ""}${r.row.amount} ⭐ ✅` } : { ok: false, text: r.error });
+      };
+      $app.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => {
+        const r = Stars.undo(db, b.dataset.undo);
+        if (r.ok) save();
+        draw(r.ok ? { ok: true, text: `Undone ✅ (${r.row.amount > 0 ? "+" : ""}${r.row.amount} ⭐)` } : { ok: false, text: r.error });
+      });
+    };
+    draw(message ? { ok: true, text: message } : null);
+  }
+
+  // ---------- Start fresh (parent only, needs PIN + typing RESET) ----------
+  function showReset() {
+    pinPad({
+      title: "🧹 Start fresh: type your parent PIN",
+      length: 6,
+      extra: `<p><button class="link" id="back">Cancel</button></p>`,
+      onDone: async (pin, pad) => {
+        const r = await Auth.checkPin(db, "parent", pin); save();
+        if (!r.ok) { pad.shake(); pad.clear(); pad.msg(r.error); return; }
+        $app.innerHTML = `
+          <div class="box center"><div class="name">🧹 Start fresh?</div>
+            <p>This clears <b>all stars, star history and task ticks</b> for both boys. It <b>can't be undone</b>.</p>
+            <p>Tasks, good deeds, rewards, PINs, animals and colours stay.</p>
+            <p>Type <b>RESET</b> to confirm:</p>
+            <input class="codein" id="confirm" autocomplete="off">
+            <div class="msg" id="rmsg"></div>
+            <p><button class="btn" id="go">Start fresh</button> <button class="link" id="cancel">Cancel</button></p></div>`;
+        document.getElementById("cancel").onclick = () => go("parent");
+        document.getElementById("go").onclick = () => {
+          if (document.getElementById("confirm").value.trim().toUpperCase() !== "RESET") {
+            const m = document.getElementById("rmsg"); m.textContent = "Please type RESET to confirm."; m.className = "msg bad"; return; }
+          Stars.resetAll(db); save(); go("parent", "All fresh! Both boys start from 0 ⭐");
+        };
+      },
+    });
+    document.getElementById("back").onclick = () => go("parent");
   }
 
   // ---------- Approvals (parent area) ----------
@@ -648,6 +747,22 @@
     check("A switched-off task disappears from his list", DB.tasksFor(p, "rihan").filter(a => a.type === "daily").length === 10);
     check("A task with 0 stars or no name can't be saved", !!Flow.checkTask("", 2) && !!Flow.checkTask("Test", 0));
     check("Rihan can't open Give a good deed or Edit tasks", !Auth.canOpen(rihan, "give") && !Auth.canOpen(rihan, "editTasks"));
+    // Stage 7: history, totals, corrections, start fresh
+    const hist = Stars.history(p, "rihan");
+    check("Star history adds up to the balance", hist.length > 0 && hist[0].after === DB.balance(p, "rihan"));
+    check("Fixing stars without a reason is blocked", !Stars.correct(p, "rihan", 2, "").ok);
+    check("Fixing stars below 0 is blocked", !Stars.correct(p, "rihan", -999, "Test").ok);
+    const before = DB.balance(p, "rihan");
+    check("Amma adds 2 bonus stars with a reason", Stars.correct(p, "rihan", 2, "Extra kind today").ok && DB.balance(p, "rihan") === before + 2);
+    const firstTx = p.starTransactions.find(t => t.childId === "rihan" && t.kind === "task");
+    const countBefore = p.starTransactions.length;
+    check("Undo cancels an entry but keeps it in the history", Stars.undo(p, firstTx.id).ok && p.starTransactions.length === countBefore + 1 && p.starTransactions.includes(firstTx));
+    check("The same entry can't be undone twice", !Stars.undo(p, firstTx.id).ok);
+    check("This week's total counts only this week", Stars.earnedSince(p, "rihan", "2099-01-01") === 0 && Stars.earnedSince(p, "rihan", Stars.weekStart()) > 0);
+    check("Rihan can't open star history, Fix stars or Start fresh", !Auth.canOpen(rihan, "history", "rihan") && !Auth.canOpen(rihan, "reset"));
+    const tasksBefore = p.activities.length;
+    Stars.resetAll(p);
+    check("Start fresh: stars go to 0, tasks and PINs stay", DB.balance(p, "rihan") === 0 && p.starTransactions.length === 0 && p.activities.length === tasksBefore && !!p.users[0].pinHash);
     const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
     check("The recovery code works, and a wrong code doesn't",
       (await Auth.checkRecovery(p, code.toLowerCase())) && !(await Auth.checkRecovery(p, "AAAA-BBBB")));
