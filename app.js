@@ -19,7 +19,7 @@
     if (!settings().pinsReady) return showSetup();
     const me = currentUser();
     if (page !== "who" && page !== "pin" && page !== "forgot" && !Auth.canOpen(me, page, arg)) return showWho();
-    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks, history: showHistory, reset: showReset, editRewards: showEditRewards, planner: showPlanner, reports: showReports, mystery: showMystery, bond: showBond, bank: showBank, badge: showBadge }[page])(arg);
+    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks, history: showHistory, reset: showReset, editRewards: showEditRewards, planner: showPlanner, reports: showReports, mystery: showMystery, bond: showBond, bank: showBank, badge: showBadge, backup: showBackup }[page])(arg);
     window.scrollTo(0, 0);
   }
   function lock() { Session.end(); go("who"); }
@@ -391,11 +391,12 @@
     $app.innerHTML = `
       <div class="topbar"><h2>Parent area 👩</h2><button class="btn grey" id="lock">🔒 Lock</button></div>
       ${message ? `<p class="msg ok">${esc(message)}</p>` : ""}
+      ${(() => { const n = Backup.daysSince(db); return n === null || n >= 7 ? `<button class="card remind" id="remind"><div class="avatar" style="background:#fff3c4">💾</div><div class="info"><b>${n === null ? "You haven't saved a backup yet" : `Last backup was ${n} days ago`}</b><div class="small">Tap to save one to Google Drive or WhatsApp</div></div></button>` : ""; })()}
       <div id="approvals"></div>
       <div id="family"></div>
       <p class="center"><button class="btn" id="give">💖 Mark done for a boy</button></p>
       <p class="center"><button class="btn" id="edit">✏️ Edit tasks</button> <button class="btn" id="erew">🎁 Edit rewards</button></p>
-      <p class="center"><button class="btn" id="pins">🔑 Change PINs</button></p>
+      <p class="center"><button class="btn" id="pins">🔑 Change PINs</button> <button class="btn" id="backupb">💾 Backups</button></p>
       <h2>✨ Special features</h2>
       <p class="center"><button class="btn" id="mystery">🎁 Mystery Star Box</button> <button class="btn" id="bondb">🤝 Brother Bond</button></p>
       <p class="center"><button class="btn" id="bankb">🏦 Treasure Bank</button> <button class="btn" id="badgeb">🏅 Give a badge</button></p>
@@ -420,6 +421,8 @@
     document.getElementById("edit").onclick = () => go("editTasks");
     document.getElementById("erew").onclick = () => go("editRewards");
     document.getElementById("reports").onclick = () => go("reports");
+    document.getElementById("backupb").onclick = () => go("backup");
+    const rm = document.getElementById("remind"); if (rm) rm.onclick = () => go("backup");
     document.getElementById("mystery").onclick = () => go("mystery");
     document.getElementById("bondb").onclick = () => go("bond");
     document.getElementById("bankb").onclick = () => go("bank");
@@ -665,6 +668,67 @@
       });
     };
     draw(null);
+  }
+
+  // ---------- Backups (parent only) ----------
+  function showBackup(message) {
+    const draw = async msg => {
+      const snaps = ((await Store.get("snapshots").catch(() => null)) || []).slice().reverse();
+      const n = Backup.daysSince(db);
+      $app.innerHTML = `
+        <div class="topbar"><h2>💾 Backups</h2><button class="btn grey" id="back">Back</button></div>
+        ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
+        <div class="box"><b>💾 Save a backup file</b>
+          <p class="small">Saves everything (stars, history, tasks, rewards, PINs) in one file. Keep it in Google Drive, or send it to yourself on WhatsApp. Do this once a week.</p>
+          <p class="small">Last backup: <b>${n === null ? "never" : n === 0 ? "today" : n + " days ago"}</b></p>
+          <p class="center"><button class="btn" id="save">💾 Save backup now</button></p></div>
+        <div class="box"><b>📂 Restore from a backup file</b>
+          <p class="small">Use this on a new phone, or if the data was lost. It replaces everything on this phone with the backup.</p>
+          <input type="file" id="file" accept=".json,application/json" class="filein">
+          <div id="check"></div></div>
+        <div class="box"><b>🕒 Automatic copies on this phone</b>
+          <p class="small">The app keeps a copy every week (the 4 newest). These help if something goes wrong, but they are lost with the phone, so still save backup files.</p>
+          <ul class="hist">${snaps.map((sn, i) => `<li><div>${new Date(sn.at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</div><button class="link" data-snap="${i}">Restore this</button></li>`).join("") || `<li class="small">The first copy is made next time the app opens.</li>`}</ul></div>`;
+      document.getElementById("back").onclick = () => go("parent");
+      document.getElementById("save").onclick = async () => {
+        const json = Backup.make(db), name = Backup.fileName();
+        const file = new File([json], name, { type: "application/json" });
+        let shared = false;
+        try {
+          if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: "Han Stars backup" }); shared = true; }
+        } catch (e) { if (e.name === "AbortError") return draw({ ok: false, text: "Not saved. Tap Save backup now to try again." }); }
+        if (!shared) { const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+        settings().lastBackup = new Date().toISOString(); save();
+        draw({ ok: true, text: shared ? `Backup shared ✅ (${name})` : `Backup saved to Downloads ✅ (${name})` });
+      };
+      const confirmRestore = (res, from) => {
+        const s = res.summary;
+        document.getElementById("check").innerHTML = `<div class="note">
+          <b>This backup${res.savedAt ? " from " + new Date(res.savedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : ""}</b> has:<br>
+          ${esc(s.kids)}<br>${s.entries} star entries · ${s.tasks} tasks and deeds · ${s.rewards} rewards<br>Last activity: ${s.lastActivity}
+          <p>It will <b>replace everything</b> on this phone. Type <b>RESTORE</b> to confirm:</p>
+          <input class="codein" id="rconfirm" autocomplete="off"><div class="msg" id="rmsg"></div>
+          <p class="center"><button class="btn" id="dorestore">📂 Restore</button></p></div>`;
+        if (from === "snap") window.scrollTo(0, document.body.scrollHeight);
+        document.getElementById("dorestore").onclick = async () => {
+          if (document.getElementById("rconfirm").value.trim().toUpperCase() !== "RESTORE") {
+            const m = document.getElementById("rmsg"); m.textContent = "Please type RESTORE to confirm."; m.className = "msg bad"; return; }
+          await Store.queue; await Backup.restore(res.data); Session.end(); location.reload();
+        };
+      };
+      document.getElementById("file").onchange = async e => {
+        const f = e.target.files[0]; if (!f) return;
+        const res = Backup.check(await f.text());
+        if (!res.ok) { document.getElementById("check").innerHTML = `<p class="msg bad">${esc(res.error)}</p>`; return; }
+        confirmRestore(res, "file");
+      };
+      $app.querySelectorAll("[data-snap]").forEach(b => b.onclick = () => {
+        const res = Backup.check(JSON.stringify({ app: APP_ID, format: 1, savedAt: snaps[+b.dataset.snap].at, data: JSON.parse(snaps[+b.dataset.snap].json) }));
+        if (!res.ok) { document.getElementById("check").innerHTML = `<p class="msg bad">${esc(res.error)}</p>`; return; }
+        confirmRestore(res, "snap");
+      });
+    };
+    draw(message ? { ok: true, text: message } : null);
   }
 
   // ---------- Approvals (parent area) ----------
@@ -1068,6 +1132,13 @@
     check("Approved late: stars count once, on yesterday in the report", DB.balance(p, "rihan") === yt.stars &&
       Report.forChild(p, "rihan", yday, yday).earned === yt.stars && Report.forChild(p, "rihan", today(), today()).earned === 0);
     check("Amma can mark a missed task for a boy 3 days ago", Flow.give(p, "laksshan", Plan.tasksOn(p, "laksshan", addDays(today(), -3))[0].id, addDays(today(), -3)).ok);
+    // Stage 12: backups
+    const bk = Backup.check(Backup.make(p));
+    check("A backup file reads back with the same stars", bk.ok && DB.balance(bk.data, "rihan") === DB.balance(p, "rihan") && bk.data.starTransactions.length === p.starTransactions.length);
+    check("A file that isn't a backup is refused", !Backup.check("hello").ok && !Backup.check(JSON.stringify({ app: "other", data: {} })).ok);
+    const broken = JSON.parse(Backup.make(p)); delete broken.data.starTransactions;
+    check("A damaged backup is refused", !Backup.check(JSON.stringify(broken)).ok);
+    check("Rihan can't open Backups", !Auth.canOpen(rihan, "backup"));
     const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
     check("The recovery code works, and a wrong code doesn't",
       (await Auth.checkRecovery(p, code.toLowerCase())) && !(await Auth.checkRecovery(p, "AAAA-BBBB")));

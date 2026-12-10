@@ -199,7 +199,7 @@ const DB = {
   async loadAsync() {
     try {
       const raw = await Store.get("db");
-      if (raw) { Store.ok = true; return this.upgrade(JSON.parse(raw)); }
+      if (raw) { Store.ok = true; Backup.autoSnapshot(raw).catch(() => {}); return this.upgrade(JSON.parse(raw)); }
       const d = this.load();                       // older data, or a fresh start
       await Store.set("db", JSON.stringify(d));
       if ((await Store.get("db")) && localStorage.getItem(DB_KEY)) {
@@ -698,4 +698,54 @@ const Badges = {
   },
   thisWeek: (d, childId) => d.childAchievements.filter(a => a.childId === childId && a.week === Badges.weekKey()),
   count: (d, childId, badgeId) => d.childAchievements.filter(a => a.childId === childId && a.badgeId === badgeId).length,
+};
+
+// =============================================================
+//  Stage 12: backups
+//  A backup is one file with everything in it. Keep it in Google Drive
+//  or send it to yourself on WhatsApp. To restore, choose that file.
+// =============================================================
+const APP_ID = "han-brothers-stars";
+const Backup = {
+  fileName: () => `han-stars-backup-${today()}.json`,
+  make(d) {
+    return JSON.stringify({ app: APP_ID, format: 1, savedAt: new Date().toISOString(), data: d });
+  },
+  summary(d) {
+    const kids = d.children.filter(c => c.kind === "child").map(c => `${c.name} ${DB.balance(d, c.id)} ⭐`).join(", ");
+    const last = d.starTransactions.map(t => t.createdAt).sort().pop();
+    return { kids, entries: d.starTransactions.length, tasks: d.activities.length, rewards: d.rewards.length,
+             lastActivity: last ? new Date(last).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "none" };
+  },
+  // Reads a backup file and checks it really is one of ours before anything is replaced.
+  check(text) {
+    let f;
+    try { f = JSON.parse(text); } catch (e) { return { ok: false, error: "This isn't a backup file (it can't be read)." }; }
+    if (!f || f.app !== APP_ID || !f.data) return { ok: false, error: "This file isn't a Han Brothers backup." };
+    const d = f.data;
+    for (const t of ["users", "children", "activities", "starTransactions", "rewards", "parentSettings"])
+      if (!Array.isArray(d[t])) return { ok: false, error: `The backup is damaged (the "${t}" list is missing).` };
+    if (!d.users.some(u => u.role === "parent" && u.pinHash)) return { ok: false, error: "The backup has no parent PIN, so it can't be used." };
+    DB.upgrade(d);
+    return { ok: true, data: d, savedAt: f.savedAt, summary: this.summary(d) };
+  },
+  // Replaces the app's data with a checked backup. The data from just before is kept as a safety copy.
+  async restore(d) {
+    const before = await Store.get("db");
+    if (before) await Store.set("db-before-restore", before);
+    await Store.set("db", JSON.stringify(d));
+  },
+  // Every 7 days the app keeps a copy on the phone. The 4 newest are kept.
+  async autoSnapshot(json) {
+    const snaps = (await Store.get("snapshots")) || [];
+    const last = snaps[snaps.length - 1];
+    if (last && Date.now() - new Date(last.at).getTime() < 7 * 864e5) return;
+    snaps.push({ at: new Date().toISOString(), json });
+    while (snaps.length > 4) snaps.shift();
+    await Store.set("snapshots", snaps);
+  },
+  daysSince(d) {
+    const st = d.parentSettings[0];
+    return st && st.lastBackup ? Math.floor((Date.now() - new Date(st.lastBackup).getTime()) / 864e5) : null;
+  },
 };
