@@ -99,6 +99,19 @@
   .task.can { background:#fff8e1; }
   .pill.need { background:#efe7fa; color:#6b5a85; }
   .edit .tdesc { font-size:.9rem; }
+  .bars { display:flex; align-items:flex-end; gap:6px; height:105px; margin-top:8px; }
+  .bars.many { gap:2px; }
+  .bcol { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; min-width:0; }
+  .bbar { width:100%; max-width:30px; border-radius:8px 8px 3px 3px; background:linear-gradient(180deg,#ffd43b,#ffa94d); }
+  .bbar.today { background:linear-gradient(180deg,#b197fc,#845ef7); }
+  .bval { font-size:.75rem; font-weight:bold; min-height:1em; }
+  .blab { font-size:.7rem; opacity:.8; min-height:1em; }
+  .days { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-top:8px; }
+  .daychip input { display:none; }
+  .daychip span { display:inline-block; width:34px; text-align:center; padding:5px 0; border-radius:10px; background:#eee; font-size:.8rem; font-weight:bold; color:#888; }
+  .daychip input:checked + span { background:#ffc828; color:#5a3d00; }
+  .prow { display:flex; align-items:center; gap:8px; margin:6px 0; }
+  .prow span { width:62px; font-weight:bold; font-size:.9rem; } .prow input { margin:0 !important; }
   footer { text-align:center; font-size:.8rem; opacity:.6; padding:20px; }
 </style>
 </head>
@@ -106,7 +119,7 @@
 <header>
   <img src="icon-192.png" alt="">
   <h1>Han Brothers ⭐</h1>
-  <p class="sub">Stars &amp; Rewards · Stage 8 test</p>
+  <p class="sub">Stars &amp; Rewards · Stage 9 test</p>
 </header>
 <main id="app"></main>
 <footer>Your data stays on this phone only. · Data version <span id="ver"></span></footer>
@@ -130,7 +143,7 @@
     if (!settings().pinsReady) return showSetup();
     const me = currentUser();
     if (page !== "who" && page !== "pin" && page !== "forgot" && !Auth.canOpen(me, page, arg)) return showWho();
-    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks, history: showHistory, reset: showReset, editRewards: showEditRewards }[page])(arg);
+    ({ who: showWho, pin: showPin, forgot: showForgot, child: showChild, parent: showParent, changePins: showChangePins, look: showLook, give: showGive, editTasks: showEditTasks, history: showHistory, reset: showReset, editRewards: showEditRewards, planner: showPlanner, reports: showReports }[page])(arg);
     window.scrollTo(0, 0);
   }
   function lock() { Session.end(); go("who"); }
@@ -327,7 +340,9 @@
   function showChild(childId) {
     const c = db.children.find(x => x.id === childId);
     const bal = DB.balance(db, childId);
-    const tasks = DB.tasksFor(db, childId).filter(a => a.type === "daily");
+    const tasks = Plan.tasksOn(db, childId);
+    const isSunday = Plan.dayIndex(today()) === 6;
+    const wkRep = Report.forChild(db, childId, Stars.weekStart(), addDays(Stars.weekStart(), 6));
     const deeds = DB.tasksFor(db, childId).filter(a => a.type === "good_deed");
     const stateOf = a => Flow.todayFor(db, childId, a.id);
     const doneToday = tasks.filter(a => stateOf(a)?.status === "approved").length;
@@ -381,7 +396,14 @@
       <h2>🏅 My badges</h2>
       <div class="shelf">${db.badges.map(b => `<div class="badge ${earned.has(b.id) ? "earned" : ""}"><div class="bicon">${b.icon}</div><div>${esc(b.name)}</div></div>`).join("")}</div>
 
+      <div class="box">
+        <div class="row"><b>${isSunday ? "🌟 Weekly review" : "📈 My week"}</b><span>+${wkRep.earned} ⭐</span></div>
+        ${weekBars(wkRep.perDay)}
+        ${isSunday ? `<div class="small">This week you did ${wkRep.tasksDone} tasks and ${wkRep.deeds} good deeds${wkRep.bestDay ? `. Best day: ${DAY_NAMES[Plan.dayIndex(wkRep.bestDay)]}` : ""}. Well done! 🎉</div>` : ""}
+      </div>
+
       <h2>📋 My tasks today</h2>
+      ${tasks.length ? "" : `<p class="small center">No tasks today. Enjoy! 🌈</p>`}
       <ul class="tasks">${tasks.map(a => taskRow(a, false)).join("")}</ul>
       <details><summary>💖 Good deeds (${deeds.length})</summary>
         <p class="small">Did something kind? Tell Amma!</p>
@@ -445,6 +467,7 @@
       <p class="center"><button class="btn" id="give">💖 Give a good deed</button></p>
       <p class="center"><button class="btn" id="edit">✏️ Edit tasks</button> <button class="btn" id="erew">🎁 Edit rewards</button></p>
       <p class="center"><button class="btn" id="pins">🔑 Change PINs</button></p>
+      <p class="center"><button class="btn" id="reports">📊 Reports</button> <button class="btn" id="planner">📅 Planner</button></p>
       <p class="center"><button class="btn" id="look">🎨 Animals and colours</button></p>
       <h2>🔍 Check my data</h2>
       <div class="box"><table id="counts"></table></div>
@@ -463,6 +486,8 @@
     document.getElementById("give").onclick = () => go("give");
     document.getElementById("edit").onclick = () => go("editTasks");
     document.getElementById("erew").onclick = () => go("editRewards");
+    document.getElementById("reports").onclick = () => go("reports");
+    document.getElementById("planner").onclick = () => go("planner");
     renderApprovals();
     document.getElementById("runTests").onclick = runSafetyTests;
 
@@ -493,7 +518,7 @@
       return `<tr><td>${labels[t]}</td><td class="n ${n === want ? "ok" : "bad"}">${n} ${n === want ? "✅" : "❗ expected " + want}</td></tr>`;
     }).join("") + `<tr><td>PINs set (scrambled)</td><td class="n ${pinsOk ? "ok" : "bad"}">${pinsOk ? "3 ✅" : "❗"}</td></tr>`;
 
-    const daily = id => DB.tasksFor(db, id).filter(a => a.type === "daily");
+    const daily = id => DB.tasksFor(db, id).filter(a => a.type === "daily");  // all switched-on tasks, any day
     const sections = [
       ["🦁 Laksshan's daily tasks", "ol", daily("laksshan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
       ["🐼 Rihan's daily tasks", "ol", daily("rihan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
@@ -617,6 +642,70 @@
     if (all) all.onclick = () => { let n = 0; list.forEach(s => { if (Flow.approve(db, s.id).ok) n++; }); after(`Approved ${n} ✅`); };
   }
 
+  // A date in the current week for a day number (Monday = 0), used for the day chips.
+  const dateOfDay = i => addDays(Stars.weekStart(), i);
+  // Little coloured bars, one per day.
+  function weekBars(perDay) {
+    const entries = Object.entries(perDay), max = Math.max(5, ...entries.map(e => e[1]));
+    const many = entries.length > 7;
+    return `<div class="bars ${many ? "many" : ""}">${entries.map(([day, n]) => `<div class="bcol" title="${day}: ${n} ⭐">
+      <div class="bval">${!many && n ? n : ""}</div><div class="bbar ${day === today() ? "today" : ""}" style="height:${Math.max(3, n / max * 70)}px"></div>
+      <div class="blab">${many ? (parseDay(day).getDate() % 5 === 1 ? parseDay(day).getDate() : "") : DAY_NAMES[Plan.dayIndex(day)].slice(0, 2)}</div></div>`).join("")}</div>`;
+  }
+
+  // ---------- Planner: daily and monthly themes (parent only) ----------
+  function showPlanner() {
+    const draw = msg => {
+      $app.innerHTML = `
+        <div class="topbar"><h2>📅 Planner</h2><button class="btn grey" id="back">Back</button></div>
+        ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
+        <div class="box edit"><b>Daily themes</b>
+          ${DAY_NAMES.map(dn => `<label class="prow"><span>${dn.slice(0, 3)}</span><input class="tname dtheme" value="${esc(db.weeklySchedules.find(w => w.day === dn).theme)}"></label>`).join("")}</div>
+        <div class="box edit"><b>Monthly themes</b>
+          ${db.monthlyChallenges.map(m => `<label class="prow"><span>Week ${m.week}</span><input class="tname wtheme" value="${esc(m.theme)}"></label>`).join("")}
+          <div class="small">Days 1–7 are week 1, 8–14 week 2, 15–21 week 3, and 22 onwards week 4.</div></div>
+        <p class="center"><button class="btn" id="saveth">💾 Save themes</button></p>
+        <p class="small center">To choose which days a task appears, go to ✏️ Edit tasks.</p>`;
+      document.getElementById("back").onclick = () => go("parent");
+      document.getElementById("saveth").onclick = () => {
+        const r = Plan.setThemes(db, [...$app.querySelectorAll(".dtheme")].map(i => i.value), [...$app.querySelectorAll(".wtheme")].map(i => i.value));
+        if (r.ok) save();
+        draw(r.ok ? { ok: true, text: "Themes saved ✅" } : { ok: false, text: r.error });
+      };
+    };
+    draw(null);
+  }
+
+  // ---------- Reports (parent only) ----------
+  function showReports() {
+    const kinds = [["thisWeek", "This week"], ["lastWeek", "Last week"], ["thisMonth", "This month"], ["lastMonth", "Last month"]];
+    let k = "thisWeek";
+    const draw = () => {
+      const r = Report.range(k);
+      const boys = db.children.filter(c => c.kind === "child");
+      const reps = boys.map(c => [c, Report.forChild(db, c.id, r.from, r.to)]);
+      const fmt = s => parseDay(s).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+      $app.innerHTML = `
+        <div class="topbar"><h2>📊 Reports</h2><button class="btn grey" id="back">Back</button></div>
+        <div class="picks">${kinds.map(([id, label]) => `<button class="btn small-btn ${id === k ? "" : "grey"}" data-k="${id}">${label}</button>`).join(" ")}</div>
+        <div class="box center total">${r.label}, ${fmt(r.from)} – ${fmt(r.to)}<br>👨‍👩‍👦‍👦 Family stars earned: <b>${reps.reduce((n, x) => n + x[1].earned, 0)} ⭐</b></div>
+        ${reps.map(([c, x]) => `<div class="box">
+          <div class="row"><div class="name">${c.avatar} ${esc(c.name)}</div><div class="name">+${x.earned} ⭐</div></div>
+          <table>
+            <tr><td>✅ Tasks done</td><td class="n">${x.tasksDone} of ${x.possible} (${x.pct}%)</td></tr>
+            <tr><td colspan="2">${bar(x.pct, "linear-gradient(90deg,#8ce99a,#38d9a9)")}</td></tr>
+            <tr><td>💖 Good deeds</td><td class="n">${x.deeds}</td></tr>
+            <tr><td>🎁 Stars spent on rewards</td><td class="n">${x.spent}</td></tr>
+            <tr><td>🌟 Best day</td><td class="n">${x.bestDay ? fmt(x.bestDay) + " (" + DAY_NAMES[Plan.dayIndex(x.bestDay)].slice(0, 3) + ")" : "–"}</td></tr>
+          </table>
+          ${weekBars(x.perDay)}</div>`).join("")}
+        <p class="small center">"Tasks possible" counts each day's tasks up to today, using the task days set now.</p>`;
+      document.getElementById("back").onclick = () => go("parent");
+      $app.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { k = b.dataset.k; draw(); });
+    };
+    draw();
+  }
+
   // ---------- Edit rewards (parent only) ----------
   function showEditRewards() {
     const draw = msg => {
@@ -694,7 +783,9 @@
           <input class="tname" data-id="${a.id}" value="${esc(a.name)}" aria-label="Task name">
           <div class="row"><label>⭐ <input class="tstars" type="number" inputmode="numeric" min="1" max="100" data-id="${a.id}" value="${a.stars}"></label>
           <label><input type="checkbox" class="tact" data-id="${a.id}" ${a.active === false ? "" : "checked"}> On</label>
-          <button class="btn small-btn" data-save="${a.id}">💾</button></div></div>`).join("")}
+          <button class="btn small-btn" data-save="${a.id}">💾</button></div>
+          ${type === "daily" ? `<div class="days">${DAY_NAMES.map((n, i) => `<label class="daychip"><input type="checkbox" class="tday" data-id="${a.id}" data-day="${i}" ${Plan.isOn(a, dateOfDay(i)) ? "checked" : ""}><span>${n.slice(0, 2)}</span></label>`).join("")}
+            <span class="small">${Plan.daysLabel(a)}</span></div>` : ""}</div>`).join("")}
         <div class="box edit new"><b>➕ Add a new ${type === "daily" ? "task" : "good deed"}</b>
           <input class="tname" id="newName" placeholder="Name, e.g. Water the plants">
           <div class="row"><label>⭐ <input class="tstars" id="newStars" type="number" inputmode="numeric" min="1" max="100" value="2"></label>
@@ -704,7 +795,9 @@
       const val = (cls, id) => $app.querySelector(`.${cls}[data-id="${id}"]`);
       $app.querySelectorAll("[data-save]").forEach(b => b.onclick = () => {
         const id = b.dataset.save;
-        const r = Flow.editTask(db, id, { name: val("tname", id).value, stars: Number(val("tstars", id).value), active: val("tact", id).checked });
+        let r = Flow.editTask(db, id, { name: val("tname", id).value, stars: Number(val("tstars", id).value), active: val("tact", id).checked });
+        const chips = [...$app.querySelectorAll(`.tday[data-id="${id}"]`)];
+        if (r.ok && chips.length) { const dr = Plan.setDays(db, id, chips.filter(c => c.checked).map(c => +c.dataset.day)); if (!dr.ok) r = dr; }
         if (r.ok) save();
         draw(r.ok ? { ok: true, text: `Saved: ${r.row.name} ✅` } : { ok: false, text: r.error });
       });
@@ -850,6 +943,22 @@
     check("Rihan can't open Edit rewards", !Auth.canOpen(rihan, "editRewards"));
     check("Rihan can't take stars off for Laksshan's reward",
       !DB.add(p, "starTransactions", { childId:"rihan", amount:-25, kind:"reward", rewardRequestId: rq.row.id, createdAt: now }).ok);
+    // Stage 9: planner and reports
+    Plan.setDays(p, "task-laksshan-3", [0, 1, 2, 3, 4]);                    // Pack school bag: school days
+    check("'Pack school bag' set to school days shows on Monday", Plan.tasksOn(p, "laksshan", "2026-12-07").some(a => a.id === "task-laksshan-3"));
+    check("…and not on Saturday (10 tasks that day)", Plan.tasksOn(p, "laksshan", "2026-12-12").length === 10);
+    check("A task must have at least one day", !Plan.setDays(p, "task-laksshan-3", []).ok);
+    check("A theme can't be left empty", !Plan.setThemes(p, ["", "a", "b", "c", "d", "e", "f"], ["a", "b", "c", "d"]).ok);
+    check("Changing Monday's theme works", Plan.setThemes(p, ["Tidy day", "Learning", "Helping", "Respect and kindness", "Homework", "Teamwork", "Family"], ["A", "B", "C", "D"]).ok
+      && p.weeklySchedules.find(w => w.day === "Monday").theme === "Tidy day");
+    const rr = Report.range("lastWeek", new Date(2026, 11, 10));
+    check("Last week runs Monday to Sunday", rr.from === "2026-11-30" && rr.to === "2026-12-06");
+    const lm = Report.range("lastMonth", new Date(2026, 0, 15));
+    check("Last month in January is December", lm.from === "2025-12-01" && lm.to === "2025-12-31");
+    const wkR = Report.forChild(p, "laksshan", Stars.weekStart(), addDays(Stars.weekStart(), 6));
+    check("This week's report adds up to his earned stars", wkR.earned === Stars.earnedSince(p, "laksshan", Stars.weekStart()) && wkR.spent === 25);
+    check("Report counts tasks possible from the task days", Report.forChild(p, "laksshan", "2026-12-12", "2026-12-12").possible === (today() >= "2026-12-12" ? 10 : 0));
+    check("Rihan can't open Reports or Planner", !Auth.canOpen(rihan, "reports") && !Auth.canOpen(rihan, "planner"));
     const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
     check("The recovery code works, and a wrong code doesn't",
       (await Auth.checkRecovery(p, code.toLowerCase())) && !(await Auth.checkRecovery(p, "AAAA-BBBB")));

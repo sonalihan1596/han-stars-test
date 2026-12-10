@@ -379,6 +379,7 @@ const Stars = {
   resetAll(d) {
     for (const t of ["taskSubmissions", "starTransactions", "rewardRequests", "childAchievements", "teamContributions", "notifications"]) d[t] = [];
     d.children.forEach(c => { c.seenTx = 0; });
+    if (d.parentSettings[0]) d.parentSettings[0].countFrom = today();
   },
 };
 
@@ -439,5 +440,75 @@ const Shop = {
     const problem = this.checkReward(name, cost); if (problem) return { ok: false, error: problem };
     Object.assign(r, { name: name.trim(), cost, description: String(description || "").trim(), available });
     return { ok: true, row: r };   // requests already waiting keep the price they were asked at
+  },
+};
+
+// =============================================================
+//  Stage 9: planner (themes and task days) and reports
+//  Days are numbered Monday = 0 ... Sunday = 6.
+// =============================================================
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const parseDay = s => { const [y, m, dd] = s.split("-").map(Number); return new Date(y, m - 1, dd); };
+const addDays = (s, n) => { const x = parseDay(s); x.setDate(x.getDate() + n); return today(x); };
+
+const Plan = {
+  dayIndex: s => (parseDay(s).getDay() + 6) % 7,
+  isOn: (a, dateStr) => !a.days || a.days.includes(Plan.dayIndex(dateStr)),
+  // A child's daily tasks that are switched on for that date.
+  tasksOn(d, childId, dateStr = today()) {
+    return DB.tasksFor(d, childId).filter(a => a.type === "daily" && this.isOn(a, dateStr));
+  },
+  setDays(d, activityId, days) {
+    const clean = [...new Set(days)].filter(n => Number.isInteger(n) && n >= 0 && n <= 6).sort();
+    if (!clean.length) return { ok: false, error: "Pick at least one day." };
+    const a = d.activities.find(x => x.id === activityId);
+    if (clean.length === 7) delete a.days; else a.days = clean;
+    return { ok: true, row: a };
+  },
+  daysLabel(a) {
+    if (!a.days) return "Every day";
+    const k = a.days.join(",");
+    if (k === "0,1,2,3,4") return "School days";
+    if (k === "5,6") return "Weekends";
+    return a.days.map(i => DAY_NAMES[i].slice(0, 3)).join(", ");
+  },
+  setThemes(d, dayThemes, weekThemes) {
+    if ([...dayThemes, ...weekThemes].some(t => !String(t || "").trim())) return { ok: false, error: "Every theme needs a name." };
+    d.weeklySchedules.forEach(w => { w.theme = String(dayThemes[DAY_NAMES.indexOf(w.day)]).trim(); });
+    d.monthlyChallenges.forEach(m => { m.theme = String(weekThemes[m.week - 1]).trim(); });
+    return { ok: true };
+  },
+};
+
+const Report = {
+  range(kind, now = new Date()) {
+    const t = today(now), wk = Stars.weekStart(now), mo = Stars.monthStart(now);
+    if (kind === "lastWeek") return { from: addDays(wk, -7), to: addDays(wk, -1), label: "Last week" };
+    if (kind === "thisMonth") return { from: mo, to: t, label: "This month" };
+    if (kind === "lastMonth") { const s = Stars.monthStart(new Date(now.getFullYear(), now.getMonth() - 1, 1)); return { from: s, to: addDays(mo, -1), label: "Last month" }; }
+    return { from: wk, to: addDays(wk, 6), label: "This week" };
+  },
+  dates(from, to) { const out = []; for (let x = from; x <= to; x = addDays(x, 1)) out.push(x); return out; },
+  forChild(d, childId, from, to) {
+    const inRange = s => s >= from && s <= to;
+    const tx = d.starTransactions.filter(t => t.childId === childId && inRange(today(new Date(t.createdAt))));
+    const perDay = {};
+    for (const day of this.dates(from, to)) perDay[day] = 0;
+    for (const t of tx) if (t.amount > 0 || t.kind === "correction") perDay[today(new Date(t.createdAt))] += t.amount;
+    const earned = Object.values(perDay).reduce((a, b) => a + b, 0);
+    const spent = -tx.filter(t => t.kind === "reward").reduce((n, t) => n + t.amount, 0);
+    const subs = d.taskSubmissions.filter(s => s.childId === childId && s.status === "approved" && inRange(s.date));
+    const typeOf = s => (d.activities.find(a => a.id === s.activityId) || {}).type;
+    const tasksDone = subs.filter(s => typeOf(s) === "daily").length;
+    const deeds = subs.filter(s => typeOf(s) === "good_deed").length;
+    // Tasks possible are counted from the day the app started (or the last Start fresh), up to today.
+    const st = d.parentSettings[0] || {};
+    const started = st.countFrom || (st.createdOn ? today(new Date(st.createdOn)) : from);
+    const first = from > started ? from : started;
+    const last = to < today() ? to : today();
+    const possible = first > last ? 0 : this.dates(first, last).reduce((n, day) => n + Plan.tasksOn(d, childId, day).length, 0);
+    const best = Object.entries(perDay).sort((a, b) => b[1] - a[1])[0];
+    return { earned, spent, tasksDone, possible, pct: possible ? Math.round(tasksDone / possible * 100) : 0, deeds, perDay,
+             bestDay: best && best[1] > 0 ? best[0] : null };
   },
 };
