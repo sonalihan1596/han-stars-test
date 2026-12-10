@@ -10,6 +10,10 @@
   const settings = () => db.parentSettings[0];
   const userById = id => db.users.find(u => u.id === id);
   const childOf = u => db.children.find(c => c.id === u.childId);
+  // Stage 14: a child's face: his photo if Amma added one, otherwise his animal.
+  const face = (c, cls = "avatar") => c.photo
+    ? `<div class="${cls} photo" style="background:${c.colour}"><img src="${esc(c.photo)}" alt=""></div>`
+    : `<div class="${cls}" style="background:${c.colour}">${c.avatar}</div>`;
   const currentUser = () => { const s = Session.get(); return s ? userById(s.userId) : null; };
   document.getElementById("ver").textContent = db.version;
 
@@ -109,19 +113,22 @@
     const baby = db.children.find(c => c.kind === "baby");
     const babyStars = db.teamContributions.filter(x => x.by === "viyouhan").reduce((n, x) => n + x.amount, 0);
     const people = [
-      ...db.users.filter(u => u.role === "child").map(u => { const c = childOf(u); return { id: u.id, avatar: c.avatar, colour: c.colour, name: c.name, stars: `⭐ ${shownStars(c.id)}`, sub: "stars" }; }),
-      { id: "parent", avatar: "👩", colour: "#ffe3ef", name: "Amma", stars: "", sub: waitingCount() ? `🔔 ${waitingCount()} waiting for your OK` : "Approvals and settings" },
+      ...db.users.filter(u => u.role === "child").map(u => { const c = childOf(u); return { id: u.id, child: c, name: c.name, stars: `⭐ ${shownStars(c.id)}`, sub: "stars" }; }),
+      { id: "parent", child: { avatar: "👩", colour: "#ffe3ef" }, name: "Amma", stars: "", sub: waitingCount() ? `🔔 ${waitingCount()} waiting for your OK` : "Approvals and settings" },
     ];
     const bank = Bank.info(db);
-    $app.innerHTML = `<h2 class="center">Who's using the app?</h2>` + people.map(p => `
+    const card = p => `
       <button class="card" data-u="${p.id}">
-        <div class="avatar" style="background:${p.colour}">${p.avatar}</div>
+        ${face(p.child)}
         <div class="info"><div class="name">${esc(p.name)}</div><div class="small">${p.sub === "stars" ? "Tap to open" : p.sub}</div></div>
         ${p.stars ? `<div class="whostars">${p.stars}</div>` : ""}${p.id === "parent" ? "<div>🔒</div>" : ""}
-      </button>`).join("") +
-      (baby ? `<div class="card"><div class="avatar" style="background:${baby.colour}">${baby.avatar}</div>
+      </button>`;
+    // Order (Stage 14): Laksshan, Rihan, Viyouhan, then Amma last.
+    $app.innerHTML = `<h2 class="center">Who's using the app?</h2>` + people.filter(p => p.id !== "parent").map(card).join("") +
+      (baby ? `<div class="card">${face(baby)}
         <div class="info"><div class="name">${esc(baby.name)}</div><div class="small">Happy moments, in the Treasure Bank</div></div>
         <div class="whostars">💛 ${babyStars}</div></div>` : "") +
+      card(people.find(p => p.id === "parent")) +
       (bank ? `<div class="box center small">🏦 Family Treasure Bank: <b>${Bank.total(db)} / ${bank.goal} ⭐</b> for ${esc(bank.goalName)}</div>` : "");
     // Stage 13: the boys open their page straight away. Only Amma types a PIN.
     $app.querySelectorAll("[data-u]").forEach(b => b.onclick = () => {
@@ -277,7 +284,7 @@
       ${newStars ? `<div class="celebrate">🎉 Amma approved! <b>+${newStars} ⭐</b></div>` : ""}
       <div class="hero" style="background:${c.colour}">
         <div class="topbar"><div class="hello">Hi ${esc(c.name)}!</div><button class="btn grey" id="lock">🏠 Home</button></div>
-        <div class="bigavatar">${c.avatar}</div>
+        ${c.photo ? `<div class="bigavatar photo"><img src="${esc(c.photo)}" alt=""></div>` : `<div class="bigavatar">${c.avatar}</div>`}
         <div class="bigstar"><span>⭐</span><b id="bal">0</b></div>
         <div>my stars</div>
       </div>
@@ -374,14 +381,17 @@
   const ANIMALS = ["🦁","🐼","🐯","🐻","🐨","🐰","🦊","🐸","🐵","🦄","🐶","🐱","🐧","🐢","🦖","🐬","🚀","⚽","🤖","🦸"];
   const COLOURS = ["#d4f1ff","#e5f4e4","#ffe3ef","#fff3c4","#e8dcff","#ffe5d0","#d6f5f0","#f0f0f0"];
   function showLook(message) {
-    const boys = db.children.filter(c => c.kind === "child");
+    const boys = db.children;   // Stage 14: Viyouhan too, so he can have a photo
     $app.innerHTML = `
-      <div class="topbar"><h2>🎨 Animals and colours</h2><button class="btn grey" id="back">Back</button></div>
+      <div class="topbar"><h2>🎨 Photos, animals and colours</h2><button class="btn grey" id="back">Back</button></div>
       ${message ? `<p class="msg ok">${esc(message)}</p>` : ""}
       ${boys.map(c => `
         <div class="box">
-          <div class="row"><div class="name">${esc(c.name)}</div><div class="avatar" style="background:${c.colour}">${c.avatar}</div></div>
-          <div class="small">Animal</div>
+          <div class="row"><div class="name">${esc(c.name)}</div>${face(c)}</div>
+          <div class="small">Photo</div>
+          <div class="picks"><label class="btn">📷 ${c.photo ? "Change photo" : "Add photo"}<input type="file" accept="image/*" data-photo="${c.id}" hidden></label>
+            ${c.photo ? `<button class="btn grey" data-nophoto="${c.id}">Remove photo</button>` : ""}</div>
+          <div class="small">Animal ${c.photo ? "(shown if you remove the photo)" : ""}</div>
           <div class="picks">${ANIMALS.map(a => `<button class="pick ${a === c.avatar ? "sel" : ""}" data-c="${c.id}" data-a="${a}">${a}</button>`).join("")}</div>
           <div class="small">Colour</div>
           <div class="picks">${COLOURS.map(k => `<button class="pick swatch ${k === c.colour ? "sel" : ""}" style="background:${k}" data-c="${c.id}" data-k="${k}" aria-label="colour"></button>`).join("")}</div>
@@ -392,6 +402,26 @@
       if (b.dataset.a) c.avatar = b.dataset.a; else c.colour = b.dataset.k;
       save(); go("look", `${c.name}'s look is saved ✅`);
     });
+    $app.querySelectorAll("[data-photo]").forEach(inp => inp.onchange = async () => {
+      const file = inp.files[0]; if (!file) return;
+      const c = db.children.find(x => x.id === inp.dataset.photo);
+      try { c.photo = await smallPhoto(file); save(); go("look", `${c.name}'s photo is saved ✅`); }
+      catch (e) { go("look", "Sorry, that picture couldn't be opened. Please try another one."); }
+    });
+    $app.querySelectorAll("[data-nophoto]").forEach(b => b.onclick = () => {
+      const c = db.children.find(x => x.id === b.dataset.nophoto);
+      delete c.photo; save(); go("look", `${c.name}'s photo is removed`);
+    });
+  }
+
+  // Shrinks a photo to a small square (240 x 240) so it takes very little space on the phone.
+  async function smallPhoto(file) {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = URL.createObjectURL(file); });
+    const side = Math.min(img.naturalWidth, img.naturalHeight), size = 240;
+    const cv = document.createElement("canvas"); cv.width = cv.height = size;
+    cv.getContext("2d").drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+    URL.revokeObjectURL(img.src);
+    return cv.toDataURL("image/jpeg", 0.8);
   }
 
   // ---------- Parent area ----------
@@ -410,7 +440,7 @@
       <p class="center"><button class="btn" id="bankb">🏦 Treasure Bank</button> <button class="btn" id="badgeb">🏅 Give a badge</button></p>
       <h2>⚙️ Plans and settings</h2>
       <p class="center"><button class="btn" id="reports">📊 Reports</button> <button class="btn" id="planner">📅 Planner</button></p>
-      <p class="center"><button class="btn" id="look">🎨 Animals and colours</button></p>
+      <p class="center"><button class="btn" id="look">📷 Photos and looks</button></p>
       <h2>🔍 Check my data</h2>
       <div class="box"><table id="counts"></table></div>
       <div id="lists"></div>
@@ -444,8 +474,8 @@
     const wk = Stars.weekStart(), mo = Stars.monthStart(), td = today();
     document.getElementById("family").innerHTML = `<div class="box center total">👨‍👩‍👦‍👦 Total family stars: <b>${total} ⭐</b></div>` +
       db.children.map(c => c.kind === "baby"
-      ? `<button class="card" data-baby="1"><div class="avatar" style="background:${c.colour}">${c.avatar}</div><div class="info"><div class="name">${esc(c.name)}</div><div>Happy moments 💛 · ${db.teamContributions.filter(x => x.by === "viyouhan").length} saved</div><div class="small">💛 Tap to add a happy moment to the Treasure Bank</div></div></button>`
-      : `<button class="card" data-hist="${c.id}"><div class="avatar" style="background:${c.colour}">${c.avatar}</div>
+      ? `<button class="card" data-baby="1">${face(c)}<div class="info"><div class="name">${esc(c.name)}</div><div>Happy moments 💛 · ${db.teamContributions.filter(x => x.by === "viyouhan").length} saved</div><div class="small">💛 Tap to add a happy moment to the Treasure Bank</div></div></button>`
+      : `<button class="card" data-hist="${c.id}">${face(c)}
         <div class="info"><div class="name">${esc(c.name)} · ${DB.balance(db, c.id)} ⭐</div>
           <div class="small">Earned: today +${Stars.earnedSince(db, c.id, td)} · this week +${Stars.earnedSince(db, c.id, wk)} · this month +${Stars.earnedSince(db, c.id, mo)}</div>
           <div class="small">📜 Tap for star history and Fix stars</div></div></button>`).join("");
@@ -515,7 +545,7 @@
       $app.innerHTML = `
         <div class="topbar"><h2>📜 ${esc(c.name)}'s stars</h2><button class="btn grey" id="back">Back</button></div>
         ${msg ? `<p class="msg ${msg.ok ? "ok" : "bad"}">${esc(msg.text)}</p>` : ""}
-        <div class="card"><div class="avatar" style="background:${c.colour}">${c.avatar}</div>
+        <div class="card">${face(c)}
           <div class="info"><div class="name">${DB.balance(db, childId)} ⭐</div>
           <div class="small">Earned this week +${Stars.earnedSince(db, childId, Stars.weekStart())} · this month +${Stars.earnedSince(db, childId, Stars.monthStart())}</div></div></div>
         <div class="box edit"><b>✏️ Fix stars</b>
@@ -748,19 +778,19 @@
     if (!list.length && !reqs.length && !bonds.length) { el.innerHTML = `<div class="box center">✨ Nothing waiting for approval.</div>`; return; }
     el.innerHTML = (bonds.length ? `<h2>🤝 Brother Bond (${bonds.length})</h2>` + bonds.map(e => {
       const c = db.children.find(x => x.id === e.childId), ch = db.teamChallenges.find(x => x.id === e.challengeId);
-      return `<div class="box appr"><div class="row"><div class="avatar sm" style="background:${c.colour}">${c.avatar}</div>
+      return `<div class="box appr"><div class="row">${face(c, "avatar sm")}
         <div class="info"><b>${esc(c.name)}</b> says: we did "${esc(ch.name)}" together<div class="small">${Bond.progress(db, ch.id)} of ${ch.goal} so far · both get +${ch.stars} ⭐ when full</div></div></div>
         <div class="row btns"><button class="btn" data-bok="${e.id}">✅ Approve</button><button class="btn grey" data-bno="${e.id}">↩️ Not yet</button></div></div>`;
     }).join("") : "") + (reqs.length ? `<h2>🎁 Reward requests (${reqs.length})</h2>` + reqs.map(r => {
       const c = db.children.find(x => x.id === r.childId), rw = db.rewards.find(x => x.id === r.rewardId);
       const bal = DB.balance(db, r.childId);
-      return `<div class="box appr"><div class="row"><div class="avatar sm" style="background:${c.colour}">${c.avatar}</div>
+      return `<div class="box appr"><div class="row">${face(c, "avatar sm")}
         <div class="info"><b>${esc(c.name)}</b> wants: ${esc(rw.name)}<div class="small">${r.cost} ⭐ · he has ${bal} ⭐ · after: ${bal - r.cost} ⭐</div></div></div>
         <div class="row btns"><button class="btn" data-rok="${r.id}">✅ Approve</button><button class="btn grey" data-rno="${r.id}">↩️ Not now</button></div></div>`;
     }).join("") : "") + (!list.length ? "" : `<h2>🔔 Waiting for approval (${list.length})</h2>` + list.map(s => {
       const c = db.children.find(x => x.id === s.childId), a = db.activities.find(x => x.id === s.activityId);
       const when = s.date === today() ? "today" : "for " + dayLabel(s.date) + " (marked late)";
-      return `<div class="box appr"><div class="row"><div class="avatar sm" style="background:${c.colour}">${c.avatar}</div>
+      return `<div class="box appr"><div class="row">${face(c, "avatar sm")}
         <div class="info"><b>${esc(c.name)}</b>: ${esc(a.name)}<div class="small">${a.stars} ⭐ · ${a.type === "good_deed" ? "good deed" : "task"} · ${when}</div></div></div>
         <div class="row btns"><button class="btn" data-ok="${s.id}">✅ Approve</button><button class="btn grey" data-no="${s.id}">↩️ Not yet</button></div></div>`;
     }).join("") + (list.length > 1 ? `<p class="center"><button class="btn" id="okall">✅ Approve all ${list.length}</button></p>` : ""));

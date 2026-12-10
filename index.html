@@ -58,6 +58,10 @@
   input.codein { font:inherit; font-size:1.4rem; text-align:center; width:100%; padding:12px; border-radius:14px; border:2px solid #d9c8ef; text-transform:uppercase; }
   .hero { border-radius:28px; padding:14px 18px 18px; text-align:center; box-shadow:0 6px 18px #0001; }
   .hello { font-size:1.4rem; font-weight:bold; }
+  .avatar.photo, .bigavatar.photo { overflow:hidden; padding:0; }
+  .avatar.photo img { width:100%; height:100%; object-fit:cover; display:block; }
+  .bigavatar.photo { width:110px; height:110px; border-radius:50%; margin:0 auto; border:4px solid #fff; box-shadow:0 4px 12px #0002; }
+  .bigavatar.photo img { width:100%; height:100%; object-fit:cover; display:block; }
   .bigavatar { font-size:4.5rem; line-height:1.1; animation:bob 2.4s ease-in-out infinite; }
   @keyframes bob { 50% { transform:translateY(-6px) rotate(-4deg); } }
   .bigstar { display:inline-flex; align-items:center; gap:8px; background:#fff; border-radius:999px; padding:6px 22px; margin-top:6px; box-shadow:0 4px 0 #f0d36a; }
@@ -144,7 +148,7 @@
 <header>
   <img src="icon-192.png" alt="">
   <h1>Han Brothers ⭐</h1>
-  <p class="sub">Stars &amp; Rewards · v1.1</p>
+  <p class="sub">Stars &amp; Rewards · v1.2</p>
 </header>
 <main id="app"></main>
 <footer>Your data stays on this phone only. · Data version <span id="ver"></span></footer>
