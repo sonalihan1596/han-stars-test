@@ -1211,4 +1211,10 @@
   // Start: carry on if already unlocked, otherwise ask who's using it.
   const me = currentUser();
   if (settings().pinsReady && me) go(me.role === "parent" ? "parent" : "child", me.childId); else go("who");
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+  // Look for a new version every time the app opens, and switch to it straight away.
+  if ("serviceWorker" in navigator) {
+    const hadOld = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadOld && !reloaded) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
+  }
