@@ -55,19 +55,17 @@
   // ---------- First-time setup ----------
   function showSetup() {
     const steps = [
-      { userId: "parent",     title: "Choose YOUR parent PIN (6 numbers)" },
-      { userId: "u-laksshan", title: "Choose Laksshan's PIN (4 numbers) 🦁" },
-      { userId: "u-rihan",    title: "Choose Rihan's PIN (4 numbers) 🐼" },
+      { userId: "parent", title: "Choose YOUR Amma PIN (4 numbers)" },
     ];
     let i = 0, first = null;
     const chosen = {};
     $app.innerHTML = "";
     function ask() {
-      const step = steps[i], len = Auth.pinLength(userById(step.userId));
+      const step = steps[i], len = Auth.NEW_PIN_LENGTH;
       pinPad({
         title: first === null ? step.title : "Type it again to check",
         length: len,
-        extra: `<p class="note">Welcome! Let's set up the PINs. Step ${i + 1} of 3.</p>`,
+        extra: `<p class="note">Welcome! Let's set up your Amma PIN. Laksshan and Rihan don't need one: they just tap their name.</p>`,
         onDone: async (pin, pad) => {
           if (first === null) {
             const problem = Auth.pinProblem(pin, len);
@@ -96,7 +94,7 @@
     $app.innerHTML = `
       <div class="box center">
         <div class="name">🔑 Your recovery code</div>
-        <p>If you ever forget your parent PIN, this code lets you set a new one.</p>
+        <p>If you ever forget your Amma PIN, this code lets you set a new one.</p>
         <div class="code">${code}</div>
         <p><b>Write it down on paper now</b> and keep it somewhere safe. The app will not show it again.</p>
         <button class="btn" id="done">I've written it down</button>
@@ -118,14 +116,19 @@
     $app.innerHTML = `<h2 class="center">Who's using the app?</h2>` + people.map(p => `
       <button class="card" data-u="${p.id}">
         <div class="avatar" style="background:${p.colour}">${p.avatar}</div>
-        <div class="info"><div class="name">${esc(p.name)}</div><div class="small">${p.sub === "stars" ? "Tap to log in" : p.sub}</div></div>
-        ${p.stars ? `<div class="whostars">${p.stars}</div>` : ""}<div>🔒</div>
+        <div class="info"><div class="name">${esc(p.name)}</div><div class="small">${p.sub === "stars" ? "Tap to open" : p.sub}</div></div>
+        ${p.stars ? `<div class="whostars">${p.stars}</div>` : ""}${p.id === "parent" ? "<div>🔒</div>" : ""}
       </button>`).join("") +
       (baby ? `<div class="card"><div class="avatar" style="background:${baby.colour}">${baby.avatar}</div>
         <div class="info"><div class="name">${esc(baby.name)}</div><div class="small">Happy moments, in the Treasure Bank</div></div>
         <div class="whostars">💛 ${babyStars}</div></div>` : "") +
       (bank ? `<div class="box center small">🏦 Family Treasure Bank: <b>${Bank.total(db)} / ${bank.goal} ⭐</b> for ${esc(bank.goalName)}</div>` : "");
-    $app.querySelectorAll("[data-u]").forEach(b => b.onclick = () => go("pin", b.dataset.u));
+    // Stage 13: the boys open their page straight away. Only Amma types a PIN.
+    $app.querySelectorAll("[data-u]").forEach(b => b.onclick = () => {
+      const u = userById(b.dataset.u);
+      if (u.role === "child") { Session.start(u.id); return go("child", u.childId); }
+      go("pin", u.id);
+    });
   }
 
   // ---------- Enter PIN ----------
@@ -140,6 +143,7 @@
       onDone: async (pin, pad) => {
         const res = await Auth.checkPin(db, userId, pin);
         save();
+        if (res.ok && Auth.needsNewPin(u)) { clearInterval(timer); return newPinFor(userId, "upgrade"); }
         if (res.ok) { Session.start(userId); return go(u.role === "parent" ? "parent" : "child", u.childId); }
         pad.shake(); pad.clear(); pad.msg(res.error);
         if (res.waitMs) countdown();
@@ -163,7 +167,7 @@
   function showForgot() {
     $app.innerHTML = `
       <div class="box center">
-        <div class="name">🔑 Forgot your parent PIN?</div>
+        <div class="name">🔑 Forgot your Amma PIN?</div>
         <p>Type the recovery code you wrote down.</p>
         <input class="codein" id="code" placeholder="ABCD-EFGH" autocomplete="off">
         <div class="msg" id="cmsg"></div>
@@ -173,19 +177,22 @@
     document.getElementById("check").onclick = async () => {
       const ok = await Auth.checkRecovery(db, document.getElementById("code").value);
       if (!ok) { const m = document.getElementById("cmsg"); m.textContent = "That code isn't right."; m.className = "msg bad"; return; }
-      newPinFor("parent", true);
+      newPinFor("parent", "recovery");
     };
   }
 
   // Asks for a new PIN twice, then saves it.
-  function newPinFor(userId, afterRecovery) {
-    const u = userById(userId), len = Auth.pinLength(u);
-    const label = u.role === "parent" ? "your new parent PIN" : `${childOf(u).name}'s new PIN`;
+  // mode: false = from Change PINs, "recovery" = after the recovery code, "upgrade" = old 6-number PIN.
+  function newPinFor(userId, mode) {
+    const afterRecovery = mode === "recovery" || mode === true, upgrade = mode === "upgrade";
+    const u = userById(userId), len = Auth.NEW_PIN_LENGTH;
+    const label = u.role === "parent" ? "your new Amma PIN" : `${childOf(u).name}'s new PIN`;
     let first = null;
     const ask = note => pinPad({
       title: first === null ? `Choose ${label} (${len} numbers)` : "Type it again to check",
       length: len,
-      extra: `<p><button class="link" id="back">Cancel</button></p>`,
+      extra: (upgrade && first === null ? `<p class="note">Your PIN is now shorter: 4 numbers instead of 6. Please choose a new one.</p>` : "")
+        + `<p><button class="link" id="back">Cancel</button></p>`,
       onDone: async (pin, pad) => {
         if (first === null) {
           const problem = Auth.pinProblem(pin, len);
@@ -195,10 +202,11 @@
         if (pin !== first) { first = null; ask(); bindBack(); document.getElementById("msg").textContent = "They didn't match. Let's try again."; return; }
         await Auth.setPin(db, userId, pin); save();
         if (afterRecovery) { Session.start("parent"); return showRecovery(false); }
+        if (upgrade) { Session.start("parent"); return go("parent"); }
         go("changePins", `${label.replace("your ", "Your ")} is saved ✅`);
       },
     });
-    const bindBack = () => document.getElementById("back").onclick = () => afterRecovery ? go("who") : go("changePins");
+    const bindBack = () => document.getElementById("back").onclick = () => (afterRecovery || upgrade) ? go("who") : go("changePins");
     ask(); bindBack();
   }
 
@@ -268,7 +276,7 @@
       ${newBond.length ? `<div class="celebrate">🤝 Brother Bond done: <b>${newBond.map(esc).join(", ")}</b>! Great teamwork!</div>` : ""}
       ${newStars ? `<div class="celebrate">🎉 Amma approved! <b>+${newStars} ⭐</b></div>` : ""}
       <div class="hero" style="background:${c.colour}">
-        <div class="topbar"><div class="hello">Hi ${esc(c.name)}!</div><button class="btn grey" id="lock">🔒 Lock</button></div>
+        <div class="topbar"><div class="hello">Hi ${esc(c.name)}!</div><button class="btn grey" id="lock">🏠 Home</button></div>
         <div class="bigavatar">${c.avatar}</div>
         <div class="bigstar"><span>⭐</span><b id="bal">0</b></div>
         <div>my stars</div>
@@ -452,12 +460,12 @@
       weeklySchedules:"Weekly themes", monthlyChallenges:"Monthly themes", teamChallenges:"Brother Bond challenges",
       teamContributions:"Treasure Bank deposits", familyStarBank:"Family Treasure Bank", notifications:"Notifications",
       parentSettings:"Parent settings" };
-    const pinsOk = db.users.every(u => u.pinHash);
+    const pinsOk = !!userById("parent").pinHash;
     document.getElementById("counts").innerHTML = Object.keys(DB.schema).map(t => {
       const n = db[t].length, want = expected[t];
       if (want === undefined) return `<tr><td>${labels[t]}</td><td class="n">${n}</td></tr>`;
       return `<tr><td>${labels[t]}</td><td class="n ${n === want ? "ok" : "bad"}">${n} ${n === want ? "✅" : "❗ expected " + want}</td></tr>`;
-    }).join("") + `<tr><td>PINs set (scrambled)</td><td class="n ${pinsOk ? "ok" : "bad"}">${pinsOk ? "3 ✅" : "❗"}</td></tr>`;
+    }).join("") + `<tr><td>Amma PIN set (scrambled)</td><td class="n ${pinsOk ? "ok" : "bad"}">${pinsOk ? "✅" : "❗"}</td></tr>`;
 
     const daily = id => DB.tasksFor(db, id).filter(a => a.type === "daily");  // all switched-on tasks, any day
     const sections = [
@@ -535,8 +543,8 @@
   // ---------- Start fresh (parent only, needs PIN + typing RESET) ----------
   function showReset() {
     pinPad({
-      title: "🧹 Start fresh: type your parent PIN",
-      length: 6,
+      title: "🧹 Start fresh: type your Amma PIN",
+      length: Auth.pinLength(userById("parent")),
       extra: `<p><button class="link" id="back">Cancel</button></p>`,
       onDone: async (pin, pad) => {
         const r = await Auth.checkPin(db, "parent", pin); save();
@@ -956,9 +964,9 @@
 
   // ---------- Change PINs (parent only) ----------
   function showChangePins(message) {
-    const people = [["parent", "👩 My parent PIN"], ["u-laksshan", "🦁 Laksshan's PIN"], ["u-rihan", "🐼 Rihan's PIN"]];
+    const people = [["parent", "👩 My Amma PIN (4 numbers)"]];
     $app.innerHTML = `
-      <div class="topbar"><h2>🔑 Change PINs</h2><button class="btn grey" id="back">Back</button></div>
+      <div class="topbar"><h2>🔑 Change PIN</h2><button class="btn grey" id="back">Back</button></div>
       ${message ? `<p class="msg ok">${esc(message)}</p>` : ""}
       ${people.map(([id, label]) => `<button class="card" data-u="${id}"><div class="info"><div class="name">${label}</div><div>Tap to change</div></div><div>✏️</div></button>`).join("")}
       <button class="card" id="newcode"><div class="info"><div class="name">🔑 New recovery code</div><div>Use this if you lost the paper</div></div><div>✏️</div></button>`;
@@ -998,11 +1006,12 @@
     check("Laksshan's balance is now 2 stars", DB.balance(p, "laksshan") === 2);
 
     // Stage 4: PINs and locks
-    await Auth.setPin(p, "parent", "482915");
+    check("A 6-number Amma PIN is refused now (4 numbers only)", !!(await Auth.setPin(p, "parent", "482915")));
+    await Auth.setPin(p, "parent", "4829");
     await Auth.setPin(p, "u-rihan", "3816");
-    check("PINs are saved scrambled, not as typed", !JSON.stringify(p).includes("482915") && !JSON.stringify(p).includes("3816"));
-    check("The right parent PIN opens the parent area", (await Auth.checkPin(p, "parent", "482915")).ok);
-    check("A wrong PIN is refused", !(await Auth.checkPin(p, "parent", "111112")).ok);
+    check("PINs are saved scrambled, not as typed", !JSON.stringify(p).includes('"4829"') && !JSON.stringify(p).includes('"3816"'));
+    check("The right Amma PIN opens the parent area", (await Auth.checkPin(p, "parent", "4829")).ok);
+    check("A wrong PIN is refused", !(await Auth.checkPin(p, "parent", "1112")).ok);
     check("Rihan's PIN can't open the parent area", !(await Auth.checkPin(p, "parent", "3816")).ok);
     check("Easy PINs like 1111 or 1234 are refused", !!Auth.pinProblem("1111", 4) && !!Auth.pinProblem("1234", 4));
     const t0 = Date.now(); let last;
@@ -1010,6 +1019,11 @@
     check("After 5 wrong tries, the app makes you wait", !!last.waitMs);
     check("While waiting, even the right PIN is refused", !(await Auth.checkPin(p, "u-rihan", "3816", t0 + 1000)).ok);
     check("After 1 minute, the right PIN works again", (await Auth.checkPin(p, "u-rihan", "3816", t0 + 61000)).ok);
+    // Stage 13: an old 6-number Amma PIN still opens once, then asks for a new 4-number one.
+    const oldAmma = { id: "parent", role: "parent", pinSalt: "s" }; oldAmma.pinHash = await Auth.hash("482915", "s");
+    const op = { users: [oldAmma] };
+    check("An old 6-number Amma PIN still works", Auth.pinLength(oldAmma) === 6 && (await Auth.checkPin(op, "parent", "482915")).ok);
+    check("…and then the app asks for a new 4-number PIN", Auth.needsNewPin(oldAmma) && !Auth.needsNewPin(p.users.find(u => u.id === "parent")));
     const rihan = p.users.find(u => u.id === "u-rihan");
     check("Rihan can open his own page", Auth.canOpen(rihan, "child", "rihan"));
     check("Rihan can't open Laksshan's page", !Auth.canOpen(rihan, "child", "laksshan"));

@@ -267,11 +267,17 @@ const Auth = {
     if ("01234567890".includes(pin) || "09876543210".includes(pin)) return "Too easy to guess: the numbers are in a row.";
     return null;
   },
-  pinLength: user => (user.role === "parent" ? 6 : 4),
+  // Stage 13: every new PIN is 4 numbers. Only Amma uses a PIN now; the boys tap their name.
+  NEW_PIN_LENGTH: 4,
+  // How many numbers the SAVED PIN has. An Amma PIN saved before Stage 13 has 6.
+  pinLength: user => user.pinLen || (user.role === "parent" && user.pinHash ? 6 : 4),
+  // True when Amma still has an old 6-number PIN and should choose a new 4-number one.
+  needsNewPin(user) { return !!user && user.role === "parent" && !!user.pinHash && this.pinLength(user) !== this.NEW_PIN_LENGTH; },
   async setPin(d, userId, pin) {
     const u = d.users.find(x => x.id === userId);
-    const problem = this.pinProblem(pin, this.pinLength(u));
+    const problem = this.pinProblem(pin, this.NEW_PIN_LENGTH);
     if (problem) return problem;
+    u.pinLen = this.NEW_PIN_LENGTH;
     u.pinSalt = this.newSalt();
     u.pinHash = await this.hash(pin, u.pinSalt);
     delete u.pin;
