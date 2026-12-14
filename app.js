@@ -14,6 +14,8 @@
   const face = (c, cls = "avatar") => c.photo
     ? `<div class="${cls} photo" style="background:${c.colour}"><img src="${esc(c.photo)}" alt=""></div>`
     : `<div class="${cls}" style="background:${c.colour}">${c.avatar}</div>`;
+  // Stage 17: age next to the name, e.g. "Laksshan · 9 years" (and a cake on his birthday).
+  const ageTag = c => { const a = Profile.ageText(c); return (a ? ` <span class="age">· ${a}</span>` : "") + (Profile.isBirthday(c) ? " 🎂" : ""); };
   const currentUser = () => { const s = Session.get(); return s ? userById(s.userId) : null; };
   document.getElementById("ver").textContent = db.version;
 
@@ -121,13 +123,13 @@
     const card = p => `
       <button class="card" data-u="${p.id}"${edge(p.child)}>
         ${face(p.child)}
-        <div class="info"><div class="name">${esc(p.name)}</div><div class="small">${p.sub === "stars" ? (THEMES[p.child.theme] ? THEMES[p.child.theme].icon + " " + THEMES[p.child.theme].name : "Tap to open") : p.sub}</div></div>
+        <div class="info"><div class="name">${esc(p.name)}${p.child.kind ? ageTag(p.child) : ""}</div><div class="small">${p.sub === "stars" ? (THEMES[p.child.theme] ? THEMES[p.child.theme].icon + " " + THEMES[p.child.theme].name : "Tap to open") : p.sub}</div></div>
         ${p.stars ? `<div class="whostars">${p.stars}</div>` : ""}${p.id === "parent" ? "<div>🔒</div>" : ""}
       </button>`;
     // Order (Stage 14): Laksshan, Rihan, Viyouhan, then Amma last.
     $app.innerHTML = `<h2 class="center">Who's using the app?</h2>` + people.filter(p => p.id !== "parent").map(card).join("") +
       (baby ? `<div class="card"${edge(baby)}>${face(baby)}
-        <div class="info"><div class="name">${esc(baby.name)}</div><div class="small">Happy moments, in the Treasure Bank</div></div>
+        <div class="info"><div class="name">${esc(baby.name)}${ageTag(baby)}</div><div class="small">Happy moments, in the Treasure Bank</div></div>
         <div class="whostars">💛 ${babyStars}</div></div>` : "") +
       card(people.find(p => p.id === "parent")) +
       (bank ? `<div class="box center small">🏦 Family Treasure Bank: <b>${Bank.total(db)} / ${bank.goal} ⭐</b> for ${esc(bank.goalName)}</div>` : "");
@@ -286,6 +288,7 @@
       <div class="hero" style="${THEMES[c.theme] ? `background:${THEMES[c.theme].bg};color:${THEMES[c.theme].ink}` : `background:${c.colour}`}">
         <div class="topbar"><div class="hello">Hi ${esc(c.name)}!</div><button class="btn grey" id="lock">🏠 Home</button></div>
         ${c.photo ? `<div class="bigavatar photo"><img src="${esc(c.photo)}" alt=""></div>` : `<div class="bigavatar">${c.avatar}</div>`}
+        ${Profile.ageText(c) ? `<div class="small">${Profile.isBirthday(c) ? "🎂 Happy birthday! You are " : ""}${Profile.ageText(c)}${Profile.isBirthday(c) ? " today!" : " old"}</div>` : ""}
         <div class="bigstar"><span>⭐</span><b id="bal">0</b></div>
         <div>my stars</div>
       </div>
@@ -384,11 +387,20 @@
   function showLook(message) {
     const boys = db.children;   // Stage 14: Viyouhan too, so he can have a photo
     $app.innerHTML = `
-      <div class="topbar"><h2>🎨 Photos, animals and colours</h2><button class="btn grey" id="back">Back</button></div>
+      <div class="topbar"><h2>👦 Profiles and looks</h2><button class="btn grey" id="back">Back</button></div>
       ${message ? `<p class="msg ok">${esc(message)}</p>` : ""}
       ${boys.map(c => `
         <div class="box">
-          <div class="row"><div class="name">${esc(c.name)}</div>${face(c)}</div>
+          <div class="row"><div class="name">${esc(c.name)}${ageTag(c)}</div>${face(c)}</div>
+          <div class="profile">
+            <label class="small" for="nm-${c.id}">Name (shown on his card and his page)</label>
+            <input class="tname" id="nm-${c.id}" maxlength="20" value="${esc(c.name)}" autocomplete="off">
+            <label class="small" for="bd-${c.id}">Birthday (the age works itself out and goes up every year)</label>
+            <input class="tname" type="date" id="bd-${c.id}" value="${esc(c.birthday || "")}" max="${today()}">
+            ${!c.birthday && Profile.ageText(c) ? `<div class="small">Age now: ${esc(Profile.ageText(c))}. Add his birthday so it stays right.</div>` : ""}
+            <p class="msg bad" id="perr-${c.id}" style="min-height:0;margin:4px 0"></p>
+            <p class="center"><button class="btn" data-prof="${c.id}">💾 Save name and birthday</button></p>
+          </div>
           <div class="small">Photo</div>
           <div class="picks"><label class="btn">📷 ${c.photo ? "Change photo" : "Add photo"}<input type="file" accept="image/*" data-photo="${c.id}" hidden></label>
             ${c.photo ? `<button class="btn grey" data-nophoto="${c.id}">Remove photo</button>` : ""}</div>
@@ -400,6 +412,12 @@
           <div class="picks">${COLOURS.map(k => `<button class="pick swatch ${k === c.colour ? "sel" : ""}" style="background:${k}" data-c="${c.id}" data-k="${k}" aria-label="colour"></button>`).join("")}</div>
         </div>`).join("")}`;
     document.getElementById("back").onclick = () => go("parent");
+    $app.querySelectorAll("[data-prof]").forEach(b => b.onclick = () => {
+      const id = b.dataset.prof;
+      const r = Profile.save(db, id, { name: document.getElementById("nm-" + id).value, birthday: document.getElementById("bd-" + id).value });
+      if (!r.ok) { document.getElementById("perr-" + id).textContent = r.error; return; }
+      save(); go("look", `${r.row.name}'s profile is saved ✅`);
+    });
     $app.querySelectorAll(".pick").forEach(b => b.onclick = () => {
       const c = db.children.find(x => x.id === b.dataset.c);
       if (b.dataset.a) c.avatar = b.dataset.a; else { c.colour = b.dataset.k; delete c.theme; }   // a plain colour replaces the theme
@@ -448,7 +466,7 @@
       <p class="center"><button class="btn" id="bankb">🏦 Treasure Bank</button> <button class="btn" id="badgeb">🏅 Give a badge</button></p>
       <h2>⚙️ Plans and settings</h2>
       <p class="center"><button class="btn" id="reports">📊 Reports</button> <button class="btn" id="planner">📅 Planner</button></p>
-      <p class="center"><button class="btn" id="look">📷 Photos and looks</button></p>
+      <p class="center"><button class="btn" id="look">👦 Profiles: name, photo, age</button></p>
       <h2>🔍 Check my data</h2>
       <div class="box"><table id="counts"></table></div>
       <div id="lists"></div>
@@ -457,7 +475,7 @@
       <p class="center"><button class="btn" id="runTests">Run safety tests</button></p>
       <div class="box" id="tests" hidden></div>
       <h2>🧹 Start fresh</h2>
-      <div class="note">Clears all stars and star history so the boys start from 0. Tasks, rewards, PINs and looks stay.</div>
+      <div class="note">Clears all stars and star history so the boys start from 0. Tasks, rewards, PINs, profiles and looks stay.</div>
       <p class="center"><button class="btn grey" id="reset">🧹 Start fresh…</button></p>`;
     document.getElementById("lock").onclick = lock;
     document.getElementById("reset").onclick = () => go("reset");
@@ -482,9 +500,9 @@
     const wk = Stars.weekStart(), mo = Stars.monthStart(), td = today();
     document.getElementById("family").innerHTML = `<div class="box center total">👨‍👩‍👦‍👦 Total family stars: <b>${total} ⭐</b></div>` +
       db.children.map(c => c.kind === "baby"
-      ? `<button class="card" data-baby="1">${face(c)}<div class="info"><div class="name">${esc(c.name)}</div><div>Happy moments 💛 · ${db.teamContributions.filter(x => x.by === "viyouhan").length} saved</div><div class="small">💛 Tap to add a happy moment to the Treasure Bank</div></div></button>`
+      ? `<button class="card" data-baby="1">${face(c)}<div class="info"><div class="name">${esc(c.name)}${ageTag(c)}</div><div>Happy moments 💛 · ${db.teamContributions.filter(x => x.by === "viyouhan").length} saved</div><div class="small">💛 Tap to add a happy moment to the Treasure Bank</div></div></button>`
       : `<button class="card" data-hist="${c.id}">${face(c)}
-        <div class="info"><div class="name">${esc(c.name)} · ${DB.balance(db, c.id)} ⭐</div>
+        <div class="info"><div class="name">${esc(c.name)}${ageTag(c)}</div><div><b>${DB.balance(db, c.id)} ⭐</b></div>
           <div class="small">Earned: today +${Stars.earnedSince(db, c.id, td)} · this week +${Stars.earnedSince(db, c.id, wk)} · this month +${Stars.earnedSince(db, c.id, mo)}</div>
           <div class="small">📜 Tap for star history and Fix stars</div></div></button>`).join("");
     $app.querySelectorAll("[data-hist]").forEach(b => b.onclick = () => go("history", b.dataset.hist));
@@ -1142,7 +1160,7 @@
     check("Last month in January is December", lm.from === "2025-12-01" && lm.to === "2025-12-31");
     const wkR = Report.forChild(p, "laksshan", Stars.weekStart(), addDays(Stars.weekStart(), 6));
     check("This week's report adds up to his earned stars", wkR.earned === Stars.earnedSince(p, "laksshan", Stars.weekStart()) && wkR.spent === 25);
-    check("Report counts tasks possible from the task days", Report.forChild(p, "laksshan", "2026-12-12", "2026-12-12").possible === (today() >= "2026-12-12" ? 10 : 0));
+    check("Report counts tasks possible from the task days", Report.forChild(p, "laksshan", today(), today()).possible === Plan.tasksOn(p, "laksshan", today()).length);
     check("Rihan can't open Reports or Planner", !Auth.canOpen(rihan, "reports") && !Auth.canOpen(rihan, "planner"));
     // Stage 10: special features
     Stars.resetAll(p);
@@ -1191,6 +1209,13 @@
     const broken = JSON.parse(Backup.make(p)); delete broken.data.starTransactions;
     check("A damaged backup is refused", !Backup.check(JSON.stringify(broken)).ok);
     check("Rihan can't open Backups", !Auth.canOpen(rihan, "backup"));
+    // Stage 17: profiles
+    { const q = JSON.parse(JSON.stringify(p)), before = DB.balance(q, "rihan");
+      check("Renaming a child keeps all his stars", Profile.save(q, "rihan", { name: "Rihu", birthday: "" }).ok && DB.balance(q, "rihan") === before && q.users.find(u => u.childId === "rihan").name === "Rihu");
+      check("Two children can't have the same name", !Profile.save(q, "laksshan", { name: "rihu" }).ok);
+      check("An empty name is refused", !Profile.save(q, "rihan", { name: "  " }).ok);
+      check("A birthday in the future is refused", !Profile.save(q, "rihan", { name: "Rihan", birthday: "2999-01-01" }).ok);
+      check("Age is worked out from the birthday", Profile.ageText({ birthday: "2017-05-20" }, new Date(2026, 11, 14)) === "9 years" && Profile.ageText({ birthday: "2026-08-01" }, new Date(2026, 11, 14)) === "4 months"); }
     const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
     check("The recovery code works, and a wrong code doesn't",
       (await Auth.checkRecovery(p, code.toLowerCase())) && !(await Auth.checkRecovery(p, "AAAA-BBBB")));

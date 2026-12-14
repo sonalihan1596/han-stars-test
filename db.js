@@ -425,6 +425,49 @@ const Flow = {
 // =============================================================
 //  Stage 7: star history, totals, corrections and starting fresh
 // =============================================================
+// ---------- Stage 17: each child's profile (name, birthday, age) ----------
+const Profile = {
+  // Age worked out from the birthday, so it goes up by itself every year.
+  // Under 1 year it says months. Without a birthday it shows the age Amma typed before.
+  ageText(c, on = new Date()) {
+    if (c.birthday) {
+      const b = new Date(c.birthday + "T00:00:00");
+      let months = (on.getFullYear() - b.getFullYear()) * 12 + (on.getMonth() - b.getMonth());
+      if (on.getDate() < b.getDate()) months--;
+      if (months < 0) return "";
+      if (months < 12) return months === 1 ? "1 month" : `${months} months`;
+      const y = Math.floor(months / 12);
+      return y === 1 ? "1 year" : `${y} years`;
+    }
+    if (typeof c.age === "number") return c.age === 1 ? "1 year" : `${c.age} years`;
+    return c.age ? String(c.age) : "";
+  },
+  isBirthday(c, on = new Date()) {
+    if (!c.birthday) return false;
+    const [, m, dd] = c.birthday.split("-").map(Number);
+    return on.getMonth() + 1 === m && on.getDate() === dd;
+  },
+  // Amma saves a new name and/or birthday. Stars, tasks and history stay linked by id, so nothing is lost.
+  save(d, childId, { name, birthday }) {
+    const c = d.children.find(x => x.id === childId);
+    if (!c) return { ok: false, error: "Child not found." };
+    name = String(name || "").trim().replace(/\s+/g, " ");
+    if (!name) return { ok: false, error: "Please type a name." };
+    if (name.length > 20) return { ok: false, error: "Please keep the name to 20 letters or fewer." };
+    if (d.children.some(x => x.id !== childId && x.name.toLowerCase() === name.toLowerCase()))
+      return { ok: false, error: "Another child already has that name." };
+    if (birthday) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday) || isNaN(new Date(birthday + "T00:00:00"))) return { ok: false, error: "That birthday doesn't look right." };
+      if (birthday > today()) return { ok: false, error: "The birthday can't be in the future." };
+      if (birthday < "1990-01-01") return { ok: false, error: "That birthday is too long ago." };
+    }
+    c.name = name;
+    if (birthday) c.birthday = birthday; else delete c.birthday;
+    d.users.filter(u => u.childId === childId).forEach(u => { u.name = name; });   // his login card shows the new name too
+    return { ok: true, row: c };
+  },
+};
+
 const Stars = {
   // Newest first, each entry with the balance just after it.
   history(d, childId) {
