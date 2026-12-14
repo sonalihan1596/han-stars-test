@@ -410,8 +410,30 @@
           <div class="picks">${ANIMALS.map(a => `<button class="pick ${a === c.avatar ? "sel" : ""}" data-c="${c.id}" data-a="${a}">${a}</button>`).join("")}</div>
           <div class="small">Colour</div>
           <div class="picks">${COLOURS.map(k => `<button class="pick swatch ${k === c.colour ? "sel" : ""}" style="background:${k}" data-c="${c.id}" data-k="${k}" aria-label="colour"></button>`).join("")}</div>
-        </div>`).join("")}`;
+          ${Profile.canRemove(db, c.id) ? `<p class="center"><button class="btn grey" data-rm="${c.id}">🗑️ Remove ${esc(c.name)}</button></p>` : ""}
+        </div>`).join("")}
+      <div class="box edit new" id="addkid">
+        <b>➕ Add another child</b>
+        <div class="small">He or she gets a card on the first screen, stars, rewards and all the good deeds. Add daily tasks after in ✏️ Edit tasks.</div>
+        <label class="small" for="nm-new">Name</label>
+        <input class="tname" id="nm-new" maxlength="20" placeholder="e.g. Anu" autocomplete="off">
+        <label class="small" for="bd-new">Birthday (you can leave it empty)</label>
+        <input class="tname" type="date" id="bd-new" max="${today()}">
+        <p class="msg bad" id="perr-new" style="min-height:0;margin:4px 0"></p>
+        <p class="center"><button class="btn" id="addKid">➕ Add child</button></p>
+      </div>`;
     document.getElementById("back").onclick = () => go("parent");
+    document.getElementById("addKid").onclick = () => {
+      const r = Profile.addChild(db, { name: document.getElementById("nm-new").value, birthday: document.getElementById("bd-new").value });
+      if (!r.ok) { document.getElementById("perr-new").textContent = r.error; return; }
+      save(); go("look", `${r.row.name} is added ✅ Now add a photo, and daily tasks in Edit tasks.`);
+    };
+    $app.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => {
+      if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to remove for sure"; b.classList.remove("grey"); return; }
+      const r = Profile.removeChild(db, b.dataset.rm);
+      if (!r.ok) return go("look", r.error);
+      save(); go("look", `${r.row.name} is removed`);
+    });
     $app.querySelectorAll("[data-prof]").forEach(b => b.onclick = () => {
       const id = b.dataset.prof;
       const r = Profile.save(db, id, { name: document.getElementById("nm-" + id).value, birthday: document.getElementById("bd-" + id).value });
@@ -509,7 +531,7 @@
     $app.querySelectorAll("[data-baby]").forEach(b => b.onclick = () => go("bank"));
 
     // Lists that should never change size get a tick. The others just show how many there are.
-    const expected = { children:3, users:3, badges:6, weeklySchedules:7, monthlyChallenges:4, familyStarBank:1, parentSettings:1 };
+    const expected = { badges:6, weeklySchedules:7, monthlyChallenges:4, familyStarBank:1, parentSettings:1 };
     const labels = { users:"Logins", children:"Family members", activities:"Tasks and good deeds",
       assignedActivities:"Task-to-child links", taskSubmissions:"Task submissions", starTransactions:"Star history",
       rewards:"Rewards", rewardRequests:"Reward requests", badges:"Badges", childAchievements:"Badges earned",
@@ -525,9 +547,8 @@
 
     const daily = id => DB.tasksFor(db, id).filter(a => a.type === "daily");  // all switched-on tasks, any day
     const sections = [
-      ["🦁 Laksshan's daily tasks", "ol", daily("laksshan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
-      ["🐼 Rihan's daily tasks", "ol", daily("rihan").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
-      ["💖 Good deeds (both boys)", "ol", db.activities.filter(a => a.type === "good_deed").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
+      ...boysList().map(c => [`${c.avatar} ${esc(c.name)}'s daily tasks`, "ol", daily(c.id).map(a => `${esc(a.name)} – ${a.stars} ⭐`)]),
+      ["💖 Good deeds (all children)", "ol", db.activities.filter(a => a.type === "good_deed").map(a => `${esc(a.name)} – ${a.stars} ⭐`)],
       ["🎁 Reward shop", "ol", db.rewards.map(r => `${esc(r.name)} – ${r.cost} ⭐`)],
       ["📅 Weekly themes", "ul", db.weeklySchedules.map(w => `<b>${w.day}</b>: ${esc(w.theme)}`)],
       ["🗓️ Monthly themes", "ul", db.monthlyChallenges.map(m => `<b>Week ${m.week}</b>: ${esc(m.theme)}`)],
@@ -965,7 +986,7 @@
 
   // ---------- Edit tasks (parent only) ----------
   function showEditTasks(message) {
-    const groups = [["laksshan", "daily", "🦁 Laksshan's tasks"], ["rihan", "daily", "🐼 Rihan's tasks"], [null, "good_deed", "💖 Good deeds (both)"]];
+    const groups = [...boysList().map(c => [c.id, "daily", `${c.avatar} ${c.name}'s tasks`]), [null, "good_deed", "💖 Good deeds (everyone)"]];
     let g = 0;
     const draw = msg => {
       const [childId, type, title] = groups[g];
@@ -1215,6 +1236,15 @@
       check("Two children can't have the same name", !Profile.save(q, "laksshan", { name: "rihu" }).ok);
       check("An empty name is refused", !Profile.save(q, "rihan", { name: "  " }).ok);
       check("A birthday in the future is refused", !Profile.save(q, "rihan", { name: "Rihan", birthday: "2999-01-01" }).ok);
+      const ak = Profile.addChild(q, { name: "Anu", birthday: "2020-03-01" });
+      check("Amma can add another child", ak.ok && q.users.some(u => u.childId === ak.row.id && u.role === "child") && DB.balance(q, ak.row.id) === 0);
+      check("A new child gets the good deeds", DB.tasksFor(q, ak.row.id).filter(a => a.type === "good_deed").length === q.activities.filter(a => a.type === "good_deed").length);
+      check("A new child can't take a name already used", !Profile.addChild(q, { name: "Laksshan" }).ok && !Profile.addChild(q, { name: "Amma" }).ok);
+      check("A new child can earn stars", Flow.give(q, ak.row.id, DB.tasksFor(q, ak.row.id)[0].id).ok !== false && DB.balance(q, ak.row.id) > 0);
+      check("A child with stars can't be removed", !Profile.removeChild(q, ak.row.id).ok && q.children.some(c => c.id === ak.row.id));
+      check("Laksshan and Rihan can never be removed", !Profile.canRemove(q, "laksshan") && !Profile.canRemove(q, "rihan"));
+      const ak2 = Profile.addChild(q, { name: "Test kid" });
+      check("A new child with no stars can be removed", Profile.removeChild(q, ak2.row.id).ok && !q.users.some(u => u.childId === ak2.row.id));
       check("Age is worked out from the birthday", Profile.ageText({ birthday: "2017-05-20" }, new Date(2026, 11, 14)) === "9 years" && Profile.ageText({ birthday: "2026-08-01" }, new Date(2026, 11, 14)) === "4 months"); }
     const code = Auth.newRecoveryCode(); await Auth.setRecovery(p, code);
     check("The recovery code works, and a wrong code doesn't",

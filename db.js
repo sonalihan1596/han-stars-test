@@ -447,20 +447,63 @@ const Profile = {
     const [, m, dd] = c.birthday.split("-").map(Number);
     return on.getMonth() + 1 === m && on.getDate() === dd;
   },
+  // Checks a name and birthday. Gives back the tidy name, or an error.
+  check(d, childId, name, birthday) {
+    name = String(name || "").trim().replace(/\s+/g, " ");
+    if (!name) return { error: "Please type a name." };
+    if (name.length > 20) return { error: "Please keep the name to 20 letters or fewer." };
+    if (name.toLowerCase() === "amma") return { error: "That name is kept for Amma." };
+    if (d.children.some(x => x.id !== childId && x.name.toLowerCase() === name.toLowerCase()))
+      return { error: "Another child already has that name." };
+    if (birthday) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday) || isNaN(new Date(birthday + "T00:00:00"))) return { error: "That birthday doesn't look right." };
+      if (birthday > today()) return { error: "The birthday can't be in the future." };
+      if (birthday < "1990-01-01") return { error: "That birthday is too long ago." };
+    }
+    return { name };
+  },
+  // Stage 18: Amma adds another child. He gets his own card, stars and all the good deeds.
+  // Daily tasks are added for him in Edit tasks.
+  MAX_CHILDREN: 10,
+  addChild(d, { name, birthday }) {
+    const ck = this.check(d, null, name, birthday); if (ck.error) return { ok: false, error: ck.error };
+    if (d.children.filter(c => c.kind === "child").length >= this.MAX_CHILDREN) return { ok: false, error: `You can have up to ${this.MAX_CHILDREN} children.` };
+    const LOOKS = [["🦁", "#fff3c4"], ["🐼", "#e5f4e4"], ["🦄", "#ffe3ef"], ["🐬", "#d4f1ff"], ["🦊", "#ffe5d0"], ["🐸", "#d6f5f0"], ["🐨", "#e8dcff"]];
+    const [avatar, colour] = LOOKS[d.children.length % LOOKS.length];
+    let n = 1; while (d.children.some(c => c.id === `kid-${n}`)) n++;
+    const id = `kid-${n}`;
+    const row = { id, name: ck.name, kind: "child", avatar, colour, added: true };
+    if (birthday) row.birthday = birthday;
+    let r = DB.add(d, "children", row); if (!r.ok) return r;
+    r = DB.add(d, "users", { id: `u-${id}`, name: ck.name, role: "child", childId: id });
+    if (!r.ok) { d.children = d.children.filter(c => c.id !== id); return r; }
+    for (const a of d.activities.filter(a => a.type === "good_deed"))
+      DB.add(d, "assignedActivities", { childId: id, activityId: a.id, repeat: "any time" });
+    return { ok: true, row: d.children.find(c => c.id === id) };
+  },
+  // Only a child Amma added, and only before he has any stars or tasks done, can be removed.
+  // That way no star history is ever lost.
+  canRemove(d, childId) {
+    const c = d.children.find(x => x.id === childId);
+    if (!c || !c.added) return false;
+    const used = ["taskSubmissions", "starTransactions", "rewardRequests", "childAchievements", "bondEntries", "teamContributions"]
+      .some(t => d[t].some(x => x.childId === childId));
+    return !used;
+  },
+  removeChild(d, childId) {
+    if (!this.canRemove(d, childId)) return { ok: false, error: "This child already has stars, so he can't be removed." };
+    const c = d.children.find(x => x.id === childId);
+    d.children = d.children.filter(x => x.id !== childId);
+    d.users = d.users.filter(u => u.childId !== childId);
+    d.assignedActivities = d.assignedActivities.filter(a => a.childId !== childId);
+    return { ok: true, row: c };
+  },
   // Amma saves a new name and/or birthday. Stars, tasks and history stay linked by id, so nothing is lost.
   save(d, childId, { name, birthday }) {
     const c = d.children.find(x => x.id === childId);
     if (!c) return { ok: false, error: "Child not found." };
-    name = String(name || "").trim().replace(/\s+/g, " ");
-    if (!name) return { ok: false, error: "Please type a name." };
-    if (name.length > 20) return { ok: false, error: "Please keep the name to 20 letters or fewer." };
-    if (d.children.some(x => x.id !== childId && x.name.toLowerCase() === name.toLowerCase()))
-      return { ok: false, error: "Another child already has that name." };
-    if (birthday) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(birthday) || isNaN(new Date(birthday + "T00:00:00"))) return { ok: false, error: "That birthday doesn't look right." };
-      if (birthday > today()) return { ok: false, error: "The birthday can't be in the future." };
-      if (birthday < "1990-01-01") return { ok: false, error: "That birthday is too long ago." };
-    }
+    const ck = this.check(d, childId, name, birthday); if (ck.error) return { ok: false, error: ck.error };
+    name = ck.name;
     c.name = name;
     if (birthday) c.birthday = birthday; else delete c.birthday;
     d.users.filter(u => u.childId === childId).forEach(u => { u.name = name; });   // his login card shows the new name too
