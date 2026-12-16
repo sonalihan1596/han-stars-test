@@ -1,7 +1,7 @@
 // Saves the app's files on the phone so it opens without internet.
 // Tries the internet first (so updates show up straight away),
 // and uses the saved copy when there is no internet.
-const CACHE = "i-siblings-v1";
+const CACHE = "i-siblings-v2";
 const FILES = ["./", "./index.html", "./db.js", "./app.js", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-maskable-192.png", "./icon-maskable-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));

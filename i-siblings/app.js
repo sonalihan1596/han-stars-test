@@ -71,7 +71,7 @@
       pinPad({
         title: first === null ? step.title : "Type it again to check",
         length: len,
-        extra: `<p class="note">Welcome! Let's set up your Amma PIN. Laksshan and Rihan don't need one: they just tap their name.</p>`,
+        extra: `<p class="note">Welcome! Let's set up your Amma PIN. The children don't need one: they just tap their name. Add them later in Profiles.</p>`,
         onDone: async (pin, pad) => {
           if (first === null) {
             const problem = Auth.pinProblem(pin, len);
@@ -713,9 +713,9 @@
         <div class="box"><div class="row"><b>🏺 ${esc(b.goalName)}</b><span>${total} / ${b.goal} ⭐</span></div>
           ${bar(total / b.goal * 100, "linear-gradient(90deg,#ffd43b,#ff922b)")}
           ${total >= b.goal ? `<p class="center"><button class="btn" id="spend">🎉 The jar is full! Celebrate and start again</button></p>` : ""}</div>
-        <div class="box edit"><b>💛 Viyouhan's happy moment</b>
+        ${db.children.some(c => c.id === "viyouhan") ? `<div class="box edit"><b>💛 Viyouhan's happy moment</b>
           <input class="tname" id="vnote" placeholder="e.g. First giggle with Rihan">
-          <div class="row"><label style="white-space:nowrap">⭐ <input class="tstars" id="vamt" type="number" inputmode="numeric" value="3"></label><button class="btn small-btn" id="vadd">Add to the jar</button></div></div>
+          <div class="row"><label style="white-space:nowrap">⭐ <input class="tstars" id="vamt" type="number" inputmode="numeric" value="3"></label><button class="btn small-btn" id="vadd">Add to the jar</button></div></div>` : ""}
         <div class="box edit"><b>👩 Amma adds stars</b>
           <div class="row"><label style="white-space:nowrap">⭐ <input class="tstars" id="aamt" type="number" inputmode="numeric" value="5"></label><button class="btn small-btn" id="aadd">Add to the jar</button></div></div>
         <div class="box edit"><b>🎯 Family goal</b>
@@ -725,7 +725,7 @@
         <div class="box"><ul class="hist">${db.teamContributions.slice().reverse().slice(0, 50).map(x => `<li><div>${esc(who(x) || "")}${x.note ? ": " + esc(x.note) : ""}<div class="small">${new Date(x.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</div></div><div class="amt ${x.amount > 0 ? "ok" : "bad"}">${x.amount > 0 ? "+" : ""}${x.amount}</div></li>`).join("") || `<li class="small">Nothing yet.</li>`}</ul></div>`;
       document.getElementById("back").onclick = () => go("parent");
       const done = (r, text) => { if (r.ok) save(); draw(r.ok ? { ok: true, text } : { ok: false, text: r.error }); };
-      document.getElementById("vadd").onclick = () => done(Bank.parentAdd(db, "viyouhan", Number(document.getElementById("vamt").value), document.getElementById("vnote").value), "💛 Happy moment saved in the jar!");
+      if (document.getElementById("vadd")) document.getElementById("vadd").onclick = () => done(Bank.parentAdd(db, "viyouhan", Number(document.getElementById("vamt").value), document.getElementById("vnote").value), "💛 Happy moment saved in the jar!");
       document.getElementById("aadd").onclick = () => done(Bank.parentAdd(db, "amma", Number(document.getElementById("aamt").value), ""), "Added to the jar ✅");
       document.getElementById("gsave").onclick = () => done(Bank.setGoal(db, document.getElementById("gname").value, Number(document.getElementById("ggoal").value)), "Goal saved ✅");
       const sp = document.getElementById("spend"); if (sp) sp.onclick = () => done(Bank.spend(db), "🎉 Enjoy your family treat! The jar starts again.");
@@ -1055,7 +1055,7 @@
   // ---------- Safety tests ----------
   async function runSafetyTests() {
     const btn = document.getElementById("runTests"); btn.disabled = true; btn.textContent = "Testing…";
-    const p = DB.starter();                                  // practice copy, never saved
+    const p = DB.practice();                                  // practice copy, never saved
     const now = new Date().toISOString();
     const results = [];
     const expect = (label, res, shouldWork) => results.push({ label, pass: res.ok === shouldWork, why: res.error || "" });

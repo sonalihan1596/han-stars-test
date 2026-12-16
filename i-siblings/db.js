@@ -39,6 +39,57 @@ function makeStarterData() {
   const d = { version: DB_VERSION, nextId: 1 };
   for (const t in SCHEMA) d[t] = [];
 
+  // Family: no children yet. Amma adds each child in Profiles.
+  d.users.push({ id: "parent", name: "Parent", role: "parent" });
+
+  const dailyTasks = {};
+  for (const childId in dailyTasks) {
+    dailyTasks[childId].forEach(([name, stars], i) => {
+      const id = `task-${childId}-${i + 1}`;
+      d.activities.push({ id, name, stars, type: "daily", active: true });
+      d.assignedActivities.push({ id: `assign-${childId}-${i + 1}`, childId, activityId: id, repeat: "daily" });
+    });
+  }
+
+  const goodDeeds = [["Helping without being asked", 5], ["Respecting elders", 4], ["Sharing toys", 4],
+    ["Helping a sibling", 5], ["Telling the truth", 5], ["Speaking politely", 3], ["Saying sorry sincerely", 3],
+    ["Controlling anger", 4], ["Solving arguments peacefully", 5], ["Showing kindness", 5],
+    ["Taking responsibility", 4], ["Being patient", 3]];
+  goodDeeds.forEach(([name, stars], i) => {
+    const id = `deed-${i + 1}`;
+    d.activities.push({ id, name, stars, type: "good_deed", active: true });
+    for (const childId of [])
+      d.assignedActivities.push({ id: `assign-${childId}-deed-${i + 1}`, childId, activityId: id, repeat: "any time" });
+  });
+
+  const rewards = [[15, "Choose bedtime story"], [20, "Choose family music"], [25, "Choose favourite game"],
+    [35, "Choose weekend activity"], [40, "Extra 15 minutes playtime"], [45, "Choose special snack"],
+    [60, "One-on-one outing with parent"], [70, "Choose family movie"], [120, "Special family outing"],
+    [180, "Choose new toy or book"], [250, "Special surprise gift"]];
+  rewards.forEach(([cost, name], i) =>
+    d.rewards.push({ id: `reward-${i + 1}`, name, cost, description: "", available: true }));
+
+  [["Monday", "Responsibility"], ["Tuesday", "Learning"], ["Wednesday", "Helping"],
+   ["Thursday", "Respect and kindness"], ["Friday", "Homework"], ["Saturday", "Teamwork"],
+   ["Sunday", "Family bonding and weekly review"]]
+    .forEach(([day, theme]) => d.weeklySchedules.push({ id: `day-${day.toLowerCase()}`, day, theme }));
+
+  [[1, "Responsibility"], [2, "Learning"], [3, "Kindness"], [4, "Teamwork"]]
+    .forEach(([week, theme]) => d.monthlyChallenges.push({ id: `week-${week}`, week, theme }));
+
+  [["Morning Champion", "🌅"], ["Homework Hero", "📚"], ["Helping Hands", "🤝"],
+   ["Kindness Star", "💖"], ["Best Sibling", "👦"], ["Little Leader", "👑"]]
+    .forEach(([name, icon], i) => d.badges.push({ id: `badge-${i + 1}`, name, icon }));
+
+  d.familyStarBank.push({ id: "bank", name: "Family Treasure Bank", goal: 200, goalName: "Special family outing" });
+  seedChallenges(d);
+  d.parentSettings.push({ id: "settings", appName: "I Siblings – Stars & Rewards", starterKidsRemoved: true, createdOn: new Date().toISOString() });
+  return d;
+}
+
+// Practice family for the "Run safety tests" button only (never saved, never shown).
+function makePracticeData() {
+  const d = makeStarterData();
   // Family
   d.children.push(
     { id: "laksshan", name: "Laksshan", age: 9, kind: "child", avatar: "🚀", colour: "#16357a", theme: "space" },
@@ -47,7 +98,6 @@ function makeStarterData() {
   );
   // Who can log in (PINs are set on first use, Stage 4)
   d.users.push(
-    { id: "parent",     name: "Parent",   role: "parent" },
     { id: "u-laksshan", name: "Laksshan", role: "child",  childId: "laksshan" },
     { id: "u-rihan",    name: "Rihan",    role: "child",  childId: "rihan" }
   );
@@ -68,39 +118,9 @@ function makeStarterData() {
     });
   }
 
-  const goodDeeds = [["Helping without being asked", 5], ["Respecting elders", 4], ["Sharing toys", 4],
-    ["Helping brother", 5], ["Telling the truth", 5], ["Speaking politely", 3], ["Saying sorry sincerely", 3],
-    ["Controlling anger", 4], ["Solving arguments peacefully", 5], ["Showing kindness", 5],
-    ["Taking responsibility", 4], ["Being patient", 3]];
-  goodDeeds.forEach(([name, stars], i) => {
-    const id = `deed-${i + 1}`;
-    d.activities.push({ id, name, stars, type: "good_deed", active: true });
+  for (const a of d.activities.filter(a => a.type === "good_deed"))
     for (const childId of ["laksshan", "rihan"])
-      d.assignedActivities.push({ id: `assign-${childId}-deed-${i + 1}`, childId, activityId: id, repeat: "any time" });
-  });
-
-  const rewards = [[15, "Choose bedtime story"], [20, "Choose family music"], [25, "Choose favourite game"],
-    [35, "Choose weekend activity"], [40, "Extra 15 minutes playtime"], [45, "Choose special snack"],
-    [60, "One-on-one outing with parent"], [70, "Choose family movie"], [120, "Special family outing"],
-    [180, "Choose new toy or book"], [250, "Special surprise gift"]];
-  rewards.forEach(([cost, name], i) =>
-    d.rewards.push({ id: `reward-${i + 1}`, name, cost, description: "", available: true }));
-
-  [["Monday", "Responsibility"], ["Tuesday", "Learning"], ["Wednesday", "Helping"],
-   ["Thursday", "Respect and kindness"], ["Friday", "Homework"], ["Saturday", "Teamwork"],
-   ["Sunday", "Family bonding and weekly review"]]
-    .forEach(([day, theme]) => d.weeklySchedules.push({ id: `day-${day.toLowerCase()}`, day, theme }));
-
-  [[1, "Responsibility"], [2, "Learning"], [3, "Kindness"], [4, "Teamwork"]]
-    .forEach(([week, theme]) => d.monthlyChallenges.push({ id: `week-${week}`, week, theme }));
-
-  [["Morning Champion", "🌅"], ["Homework Hero", "📚"], ["Helping Hands", "🤝"],
-   ["Kindness Star", "💖"], ["Best Brother", "👦"], ["Little Leader", "👑"]]
-    .forEach(([name, icon], i) => d.badges.push({ id: `badge-${i + 1}`, name, icon }));
-
-  d.familyStarBank.push({ id: "bank", name: "Family Treasure Bank", goal: 200, goalName: "Special family outing" });
-  seedChallenges(d);
-  d.parentSettings.push({ id: "settings", appName: "I Siblings – Stars & Rewards", createdOn: new Date().toISOString() });
+      d.assignedActivities.push({ id: `assign-${childId}-${a.id}`, childId, activityId: a.id, repeat: "any time" });
   return d;
 }
 
@@ -199,6 +219,20 @@ const DB = {
       for (const c of d.children) { const t = THEMES[FIRST_THEMES[c.id]]; if (t) { c.theme = FIRST_THEMES[c.id]; c.avatar = t.icon; c.colour = t.circle; } }
       st.themesSet = true;
     }
+    // I Siblings: take away the starting children (copied from Amma's app) once,
+    // but only if they have no stars or history yet.
+    if (st && !st.starterKidsRemoved) {
+      const used = id => ["taskSubmissions", "starTransactions", "rewardRequests", "childAchievements", "bondEntries", "teamContributions"]
+        .some(t => d[t].some(x => x.childId === id || x.by === id));
+      for (const id of ["laksshan", "rihan", "viyouhan"]) {
+        if (!d.children.some(c => c.id === id) || used(id)) continue;
+        d.children = d.children.filter(c => c.id !== id);
+        d.users = d.users.filter(u => u.childId !== id);
+        d.assignedActivities = d.assignedActivities.filter(a => a.childId !== id);
+        d.activities = d.activities.filter(a => !a.id.startsWith(`task-${id}-`) || d.assignedActivities.some(x => x.activityId === a.id));
+      }
+      st.starterKidsRemoved = true;
+    }
     const bank = d.familyStarBank[0]; if (bank && !bank.goalName) bank.goalName = "Special family outing";
     return d;
   },
@@ -253,6 +287,7 @@ const DB = {
       .filter(a => a && a.active !== false);
   },
   starter: makeStarterData,
+  practice: makePracticeData,
   schema: SCHEMA,
 };
 
